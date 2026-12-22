@@ -73,12 +73,21 @@ void accUpdate(timeUs_t currentTimeUs, rollAndPitchTrims_t *rollAndPitchTrims)
         alignSensorViaRotation(acc.accADC, acc.dev.accAlign);
     }
 
+#ifdef USE_IMU_SHADOW
+    const bool shadowCalibrated = accIsCalibrationComplete() && accHasBeenCalibrated();
+#endif
     if (!accIsCalibrationComplete()) {
         performAcclerationCalibration(rollAndPitchTrims);
     }
 
     applyAccelerationTrims(accelerationRuntime.accelerationTrims);
 
+#ifdef USE_IMU_SHADOW
+    // A whole accumulation window must have been acquired outside calibration.
+    acc.shadowLastSampleUs = (uint32_t)currentTimeUs;
+    acc.shadowWindowCalibrated = shadowCalibrated &&
+        (accelerationRuntime.accumulatedMeasurementCount == 0 || acc.shadowWindowCalibrated);
+#endif
     ++accelerationRuntime.accumulatedMeasurementCount;
     for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
         accelerationRuntime.accumulatedMeasurements[axis] += acc.accADC[axis];

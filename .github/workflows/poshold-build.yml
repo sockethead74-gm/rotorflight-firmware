@@ -21,7 +21,7 @@ jobs:
         run: make arm_sdk_install
 
       - name: Compile firmware
-        run: make unified
+        run: make STM32F7X2 OPTIONS="USE_IMU_SHADOW USE_POSHOLD_SHADOW" FC_VER_SUFFIX="-poshold-v0.3d"
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4

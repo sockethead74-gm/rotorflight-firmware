@@ -43,6 +43,7 @@
 #include "fc/runtime_config.h"
 
 #include "flight/imu.h"
+#include "flight/poshold_fusion.h"
 #include "flight/gps_rescue.h"
 
 #include "sensors/acceleration.h"
@@ -113,6 +114,23 @@ static inline float getLevelModeDeflection(uint8_t axis)
 
     return deflection;
 }
+
+#ifdef POSHOLD_SHADOW_ENABLED
+bool levelingGetShadowPilotTarget(int axis, float *targetDeg)
+{
+    if (!targetDeg || (axis != FD_ROLL && axis != FD_PITCH)) {
+        return false;
+    }
+    const rollAndPitchTrims_t *trim = &accelerometerConfig()->accelerometerTrims;
+    // Match calcLevelErrorAngle's pilot-only demand, including level expo,
+    // configured angle limit and trim. No GPS-rescue term; caller gates it.
+    const float angle = constrainf(level.AngleLimit * getLevelModeDeflection(axis),
+        -level.AngleLimit, level.AngleLimit) + trim->raw[axis] * 0.1f;
+    if (!imuShadowFinite(angle)) return false;
+    *targetDeg = angle;
+    return true;
+}
+#endif
 
 static float calcLevelErrorAngle(int axis)
 {

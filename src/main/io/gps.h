@@ -50,6 +50,21 @@ typedef struct gpsSolutionData_s {
     uint8_t numSat;
 } gpsSolutionData_t;
 
+/* Native UBX NAV-PVT snapshot. Receipt time is NOT measurement time.
+ * Read from cooperative scheduler tasks only, not interrupt context. */
+typedef struct gpsNativePvt_s {
+    int32_t lat, lon;             // degrees * 1e7
+    int32_t velN, velE;           // mm/s
+    uint32_t hAcc, sAcc;          // mm, mm/s
+    uint32_t iTOW;                // GPS milliseconds of week
+    uint32_t receiptUs;           // local parser completion time
+    uint32_t sequence;            // publication counter, wraps
+    uint8_t numSat;
+    bool valid;
+} gpsNativePvt_t;
+
+bool gpsGetNativePvt(gpsNativePvt_t *out);
+
 typedef struct gpsData_s {
     uint32_t errors;                // gps error counter - crc error/lost of data/sync etc..
     uint32_t timeouts;

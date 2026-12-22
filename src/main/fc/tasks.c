@@ -57,6 +57,7 @@
 
 #include "flight/position.h"
 #include "flight/imu.h"
+#include "flight/poshold_shadow_rf.h"
 #include "flight/mixer.h"
 #include "flight/pid.h"
 
@@ -157,6 +158,14 @@ static void taskHandleSerial(timeUs_t currentTimeUs)
     bool evaluateMspData = ARMING_FLAG(ARMED) ? MSP_SKIP_NON_MSP_DATA : MSP_EVALUATE_NON_MSP_DATA;
     mspSerialProcess(evaluateMspData, mspFcProcessCommand, mspFcProcessReply);
 }
+
+#ifdef POSHOLD_SHADOW_ENABLED
+static void taskUpdateAttitudeShadow(timeUs_t currentTimeUs)
+{
+    imuUpdateAttitude(currentTimeUs);
+    posholdShadowCapture(currentTimeUs);
+}
+#endif
 
 #ifdef USE_ACC
 static void taskUpdateAccelerometer(timeUs_t currentTimeUs)
@@ -350,7 +359,12 @@ task_attribute_t task_attributes[TASK_COUNT] = {
     [TASK_PID] = DEFINE_TASK("PID", NULL, NULL, taskMainPidLoop, TASK_GYROPID_DESIRED_PERIOD, TASK_PRIORITY_REALTIME),
 #ifdef USE_ACC
     [TASK_ACCEL] = DEFINE_TASK("ACC", NULL, NULL, taskUpdateAccelerometer, TASK_PERIOD_HZ(1000), TASK_PRIORITY_MEDIUM),
+#ifdef POSHOLD_SHADOW_ENABLED
+    [TASK_ATTITUDE] = DEFINE_TASK("ATTITUDE", NULL, NULL, taskUpdateAttitudeShadow, TASK_PERIOD_HZ(500), TASK_PRIORITY_MEDIUM),
+    [TASK_POSHOLD_SHADOW] = DEFINE_TASK("POSHOLD_SHADOW", NULL, NULL, posholdShadowUpdate, TASK_PERIOD_HZ(100), TASK_PRIORITY_LOW),
+#else
     [TASK_ATTITUDE] = DEFINE_TASK("ATTITUDE", NULL, NULL, imuUpdateAttitude, TASK_PERIOD_HZ(500), TASK_PRIORITY_MEDIUM),
+#endif
 #endif
     [TASK_RX] = DEFINE_TASK("RX", NULL, rxUpdateCheck, taskUpdateRxMain, TASK_PERIOD_HZ(33), TASK_PRIORITY_HIGH), // If event-based scheduling doesn't work, fallback to periodic scheduling
     [TASK_DISPATCH] = DEFINE_TASK("DISPATCH", NULL, NULL, dispatchProcess, TASK_PERIOD_HZ(1000), TASK_PRIORITY_HIGH),
@@ -517,6 +531,14 @@ void tasksInit(void)
 
 #ifdef USE_GPS
     setTaskEnabled(TASK_GPS, featureIsEnabled(FEATURE_GPS));
+#endif
+
+#ifdef POSHOLD_SHADOW_ENABLED
+    // Diagnostic-only and default unconfigured. Explicit confirmed
+    // magnetic reference and a GPS latency estimate are required.
+    posholdShadowInit();
+    setTaskEnabled(TASK_POSHOLD_SHADOW, featureIsEnabled(FEATURE_GPS) &&
+        sensors(SENSOR_ACC) && acc.sampleRateHz && sensors(SENSOR_MAG));
 #endif
 
 #ifdef USE_MAG

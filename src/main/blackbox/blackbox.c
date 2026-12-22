@@ -63,6 +63,7 @@
 #include "flight/mixer.h"
 #include "flight/pid.h"
 #include "flight/imu.h"
+#include "flight/poshold_shadow_rf.h"
 #include "flight/rpm_filter.h"
 #include "flight/servos.h"
 #include "flight/governor.h"
@@ -1416,6 +1417,13 @@ static void loadMainState(timeUs_t currentTimeUs)
     for (int i = 0; i < DEBUG_VALUE_COUNT; i++) {
         blackboxCurrent->debug[i] = debug[i];
     }
+#ifdef POSHOLD_SHADOW_ENABLED
+    // Use existing eight debug fields and the normal I/P frame encoder.
+    // This is a read-only copy, never a setpoint or controller update.
+    if (debugMode == DEBUG_POSHOLD_SHADOW) {
+        posholdShadowReadLog(currentTimeUs, blackboxCurrent->debug);
+    }
+#endif
 
 #else
     UNUSED(currentTimeUs);

@@ -32,6 +32,10 @@ typedef struct acc_s {
     uint16_t sampleRateHz;
     float accADC[XYZ_AXIS_COUNT];
     bool isAccelUpdatedAtLeastOnce;
+#ifdef USE_IMU_SHADOW
+    uint32_t shadowLastSampleUs; // low 32 bits of successful ACC task time
+    bool shadowWindowCalibrated;
+#endif
 } acc_t;
 
 extern acc_t acc;

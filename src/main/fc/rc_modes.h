@@ -70,6 +70,8 @@ typedef enum {
     BOXUSER3,
     BOXUSER4,
 
+    // Diagnostic RC mode only; append to preserve existing persisted IDs.
+    BOXPOSHOLDSHADOW,
     CHECKBOX_ITEM_COUNT,
 
     BOXID_RCMODE_LAST = CHECKBOX_ITEM_COUNT - 1

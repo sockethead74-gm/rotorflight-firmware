@@ -215,6 +215,21 @@ void analyzeModeActivationConditions(void)
 
     for (uint8_t i = 0; i < MAX_MODE_ACTIVATION_CONDITION_COUNT; i++) {
         const modeActivationCondition_t *mac = modeActivationConditions(i);
+        // Invalid stored IDs must not reach bit-array accesses, including
+        // a v0.3d shadow MAC restored into a feature-disabled build.
+        if (mac->modeId >= CHECKBOX_ITEM_COUNT || mac->linkedTo >= CHECKBOX_ITEM_COUNT) {
+            continue;
+        }
+        // Shadow must not drive any real flight mode via a linked condition.
+        if (mac->linkedTo == BOXPOSHOLDSHADOW || (mac->modeId == BOXPOSHOLDSHADOW && mac->linkedTo)) {
+            continue;
+        }
+#if !(defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS))
+        // Keep the ID resolvable in saved configurations but inert.
+        if (mac->modeId == BOXPOSHOLDSHADOW) {
+            continue;
+        }
+#endif
         if (mac->linkedTo) {
             activeLinkedMacArray[activeLinkedMacCount++] = i;
         } else if (isModeActivationConditionConfigured(mac, &emptyMac)) {

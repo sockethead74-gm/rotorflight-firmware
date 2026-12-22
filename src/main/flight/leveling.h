@@ -30,6 +30,10 @@
 void levelingInit(const pidProfile_t *pidProfile);
 
 float angleModeApply(int axis, float pidSetpoint);
+#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
+// Read-only pilot target in RF attitude degrees, with accelerometer angle trim.
+bool levelingGetShadowPilotTarget(int axis, float *targetDeg);
+#endif
 float horizonModeApply(int axis, float pidSetpoint);
 
 ADJFUN_DECLARE(ANGLE_LEVEL_GAIN)

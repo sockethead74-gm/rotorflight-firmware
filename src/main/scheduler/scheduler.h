@@ -185,6 +185,9 @@ typedef enum {
 #ifdef USE_SPORT_MASTER
     TASK_SPORT_MASTER,
 #endif
+#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
+    TASK_POSHOLD_SHADOW,
+#endif
     /* Count of real tasks */
     TASK_COUNT,
 

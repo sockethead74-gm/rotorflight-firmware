@@ -51,6 +51,11 @@ void pinioBoxInit(const pinioBoxConfig_t *pinioBoxConfig)
     for (int i = 0; i < PINIO_COUNT; i++) {
         const box_t *box = findBoxByPermanentId(pinioBoxConfig->permanentId[i]);
 
+        if (box && box->boxId == BOXPOSHOLDSHADOW) {
+            // Never map the diagnostic switch to a physical output.
+            pinioBoxRuntimeConfig.boxId[i] = BOXID_NONE;
+            continue;
+        }
         pinioBoxRuntimeConfig.boxId[i] = box ? box->boxId : BOXID_NONE;
     }
 }
