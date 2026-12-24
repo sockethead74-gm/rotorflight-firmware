@@ -44,13 +44,12 @@
 #include "drivers/pwm_output.h" // for PWM_TYPE_* and others
 
 #include "rx/rx.h"
+#include "pg/motor.h"
 
 #include "dshot.h"
 
 uint16_t dshotConvertToInternal(uint8_t index, uint8_t mode, float throttle)
 {
-    UNUSED(index);
-
     uint16_t value = DSHOT_CMD_MOTOR_STOP;
 
     if (mode == MOTOR_CONTROL_BIDIR) {
@@ -60,8 +59,10 @@ uint16_t dshotConvertToInternal(uint8_t index, uint8_t mode, float throttle)
             value = scaleRangef(throttle, -1, 0, DSHOT_REVERSE_MAX_THROTTLE, DSHOT_REVERSE_MIN_THROTTLE);
     }
     else {
-        if (throttle > 0)
-            value = scaleRangef(throttle, 0, 1, DSHOT_MIN_THROTTLE, DSHOT_MAX_THROTTLE);
+        // Apply only to the main motor, never to reversible or tail outputs.
+        const float deadband = index == 0 ? MIN(motorConfig()->dshotThrottleDeadband, 200) / 1000.0f : 0.0f;
+        if (throttle > deadband)
+            value = scaleRangef(throttle, deadband, 1.0f, DSHOT_MIN_THROTTLE, DSHOT_MAX_THROTTLE);
     }
 
     return value;
