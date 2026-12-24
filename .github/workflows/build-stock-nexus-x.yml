@@ -43,13 +43,7 @@ jobs:
         assert lines[0].startswith('# Rotorflight / STM32F7X2')
         cleaned = [lines[0]]
         for line in lines[1:]:
-            line = re.sub(r'#.*
-      uses: actions/upload-artifact@v4
-      with:
-        name: Rotorflight-4.6.0-Stock-NEXUS-X
-        path: obj/rotorflight_4.6.0_NEXUS_X.hex
-        if-no-files-found: error
-, '', line).rstrip(' \t')
+            line = line.split('#', 1)[0].rstrip(' \t')
             line = re.sub(r'[ \t]+', ' ', line, count=1)
             if line.strip():
                 cleaned.append(line)
@@ -70,6 +64,6 @@ jobs:
     - name: Upload firmware
       uses: actions/upload-artifact@v4
       with:
-        name: Rotorflight-4.6.0-Stock-STM32F7X2
-        path: obj/*.hex
+        name: Rotorflight-4.6.0-Stock-NEXUS-X
+        path: obj/rotorflight_4.6.0_NEXUS_X.hex
         if-no-files-found: error
