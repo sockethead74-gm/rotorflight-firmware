@@ -25,6 +25,48 @@ jobs:
     - name: Compile stock Rotorflight 4.6
       run: make STM32F7X2 FC_VER_SUFFIX="" FLASH_CONFIG_ERASE=yes
 
+    - name: Embed and validate official Nexus-X defaults
+      run: |
+        python3 -m pip install intelhex==2.3.0
+        curl --fail --silent --show-error --location https://raw.githubusercontent.com/rotorflight/rotorflight-targets/1d9cb4dc6f85c7895c2b089f4b8aa776ca3d3bd3/configs/RDMS-NEXUS_X.config -o /tmp/nexus.config
+        python3 - <<'PY'
+        from intelhex import IntelHex
+        from pathlib import Path
+        import struct, re
+        source = Path('obj/rotorflight_4.6.0_STM32F7X2.hex')
+        output = Path('obj/rotorflight_4.6.0_NEXUS_X.hex')
+        image = IntelHex(str(source))
+        original = image.todict()
+        start, end = struct.unpack('<II', bytes(original[a] for a in range(0x08002800, 0x08002808)))
+        assert (start, end) == (0x08002808, 0x08004000), (hex(start), hex(end))
+        lines = Path('/tmp/nexus.config').read_text(encoding='ascii').splitlines()
+        assert lines[0].startswith('# Rotorflight / STM32F7X2')
+        cleaned = [lines[0]]
+        for line in lines[1:]:
+            line = re.sub(r'#.*
+      uses: actions/upload-artifact@v4
+      with:
+        name: Rotorflight-4.6.0-Stock-NEXUS-X
+        path: obj/rotorflight_4.6.0_NEXUS_X.hex
+        if-no-files-found: error
+, '', line).rstrip(' \t')
+            line = re.sub(r'[ \t]+', ' ', line, count=1)
+            if line.strip():
+                cleaned.append(line)
+        assert 'board_name NEXUS_X' in cleaned
+        assert 'manufacturer_id RDMS' in cleaned
+        assert 'board_design F7C5' in cleaned
+        payload = ('\n'.join(cleaned) + '\n\0').encode('ascii')
+        assert len(payload) <= end - start
+        assert not any(a in original for a in range(start, start + len(payload)))
+        image.puts(start, payload)
+        image.write_hex_file(str(output))
+        expected = dict(original)
+        expected.update({start+i: b for i,b in enumerate(payload)})
+        assert IntelHex(str(output)).todict() == expected
+        print(f'Validated {len(payload)} configuration bytes at {start:#010x}; all original bytes preserved.')
+        PY
+
     - name: Upload firmware
       uses: actions/upload-artifact@v4
       with:
