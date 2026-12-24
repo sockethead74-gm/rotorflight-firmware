@@ -1,12 +1,14 @@
-name: Build Stock Nexus-X and Nexus-XR
+name: Build Vertical Shadow Nexus-X and Nexus-XR
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - stock-nexus-x
+      - vertical-shadow
     paths:
       - '.github/workflows/build-stock-nexus-x.yml'
+      - 'src/**'
+      - 'tests/vertical_estimator_shadow.c'
 
 jobs:
 
@@ -18,6 +20,9 @@ jobs:
 
     - name: Check out repository
       uses: actions/checkout@v4
+
+    - name: Test vertical estimator on host
+      run: cc -std=c99 -O2 -Wall -Wextra -Werror tests/vertical_estimator_shadow.c -lm -o /tmp/vertical-estimator-test && /tmp/vertical-estimator-test
 
     - name: Install ARM tools
       run: make arm_sdk_install
@@ -36,7 +41,7 @@ jobs:
         import struct, re
         source = Path('obj/rotorflight_4.6.0_STM32F7X2.hex')
         for board, config in [('NEXUS_X', '/tmp/nexus.config'), ('NEXUS_XR', '/tmp/nexus_xr.config')]:
-            output = Path(f'obj/rotorflight_4.6.0_{board}.hex')
+            output = Path(f'obj/rotorflight_4.6.0_{board}_VERTICAL_SHADOW.hex')
             image = IntelHex(str(source))
             original = image.todict()
             start, end = struct.unpack('<II', bytes(original[a] for a in range(0x08002800, 0x08002808)))
@@ -66,13 +71,13 @@ jobs:
     - name: Upload Nexus-X firmware
       uses: actions/upload-artifact@v4
       with:
-        name: Rotorflight-4.6.0-Stock-NEXUS-X
-        path: obj/rotorflight_4.6.0_NEXUS_X.hex
+        name: Rotorflight-4.6.0-Vertical-Shadow-NEXUS-X
+        path: obj/rotorflight_4.6.0_NEXUS_X_VERTICAL_SHADOW.hex
         if-no-files-found: error
 
     - name: Upload Nexus-XR firmware
       uses: actions/upload-artifact@v4
       with:
-        name: Rotorflight-4.6.0-Stock-NEXUS-XR
-        path: obj/rotorflight_4.6.0_NEXUS_XR.hex
+        name: Rotorflight-4.6.0-Vertical-Shadow-NEXUS-XR
+        path: obj/rotorflight_4.6.0_NEXUS_XR_VERTICAL_SHADOW.hex
         if-no-files-found: error

@@ -49,8 +49,6 @@ static void applyAccelerationTrims(const flightDynamicsTrims_t *accelerationTrim
 
 void accUpdate(timeUs_t currentTimeUs, rollAndPitchTrims_t *rollAndPitchTrims)
 {
-    UNUSED(currentTimeUs);
-
     if (!acc.dev.readFn(&acc.dev)) {
         return;
     }
@@ -78,6 +76,7 @@ void accUpdate(timeUs_t currentTimeUs, rollAndPitchTrims_t *rollAndPitchTrims)
     }
 
     applyAccelerationTrims(accelerationRuntime.accelerationTrims);
+    acc.sampleTimeUs = currentTimeUs;
 
     ++accelerationRuntime.accumulatedMeasurementCount;
     for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {

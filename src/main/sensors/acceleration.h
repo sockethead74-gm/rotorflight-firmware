@@ -32,6 +32,7 @@ typedef struct acc_s {
     uint16_t sampleRateHz;
     float accADC[XYZ_AXIS_COUNT];
     bool isAccelUpdatedAtLeastOnce;
+    timeUs_t sampleTimeUs; // Last successfully processed accelerometer sample.
 } acc_t;
 
 extern acc_t acc;

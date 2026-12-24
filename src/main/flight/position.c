@@ -72,6 +72,147 @@ typedef struct {
 
 static FAST_DATA altState_t alt;
 
+#if defined(USE_ACC) && defined(USE_BARO)
+#include "drivers/time.h"
+#include "sensors/acceleration.h"
+#include "flight/vertical_estimator.h"
+
+// Independent shadow estimator. No write to alt, setpoint, rescue or mixer.
+#define VERTICAL_SHADOW_PERIOD_US 10000U
+#define VERTICAL_SHADOW_MAX_STEP_US 100000U
+#define VERTICAL_MAX_ACC_AGE_US 50000U
+#define VERTICAL_MAX_BARO_AGE_US 500000U
+#define VERTICAL_WARMUP_US 1000000U
+
+enum {
+    VERT_VALID = 1,
+    VERT_ACC_FRESH = 2,
+    VERT_BARO_FRESH = 4,
+    VERT_BARO_ACCEPTED = 8,
+    VERT_BARO_REJECTED = 16,
+    VERT_RESET = 32,
+};
+
+static struct {
+    verticalEstimator_t estimator;
+    bool active;
+    timeUs_t started, lastStep, lastAcc, lastBaro, lastAcceptedBaro;
+    float baroOrigin, accSum, lastAccel, innovation;
+    uint16_t accCount;
+} vShadow;
+
+static int32_t verticalDebugValue(float v)
+{
+    return isfinite(v) ? lrintf(constrainf(v * 100.0f, -100000000.0f, 100000000.0f)) : 0;
+}
+
+static void verticalShadowLog(float baroRelative, uint32_t baroAgeUs, int flags)
+{
+    DEBUG_SET(DEBUG_VERTICAL_EST, 0, verticalDebugValue(baroRelative));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 1, verticalDebugValue(vShadow.estimator.z));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 2, verticalDebugValue(vShadow.estimator.v));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 3, verticalDebugValue(vShadow.lastAccel));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 4, verticalDebugValue(vShadow.estimator.bias));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 5, verticalDebugValue(vShadow.innovation));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 6, (int32_t)(baroAgeUs / 1000U));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 7, flags);
+}
+
+static void verticalShadowUpdate(void)
+{
+    if (debugMode != DEBUG_VERTICAL_EST) {
+        vShadow.active = false;
+        return;
+    }
+
+    const timeUs_t now = micros();
+    const uint32_t baroAge = now - baro.altitudeSampleTimeUs;
+    const bool baroFresh = sensors(SENSOR_BARO) && baroIsReady() &&
+        baro.altitudeSampleTimeUs != 0 && baroAge <= VERTICAL_MAX_BARO_AGE_US &&
+        baro.baroPressure > 10000 && baro.baroPressure < 120000;
+    const bool accFresh = sensors(SENSOR_ACC) && acc.isAccelUpdatedAtLeastOnce &&
+        accIsCalibrationComplete() && isUpright() && acc.dev.acc_1G_rec > 0.0f &&
+        acc.sampleTimeUs != 0 && (uint32_t)(now - acc.sampleTimeUs) <= VERTICAL_MAX_ACC_AGE_US;
+    int flags = (baroFresh ? VERT_BARO_FRESH : 0) | (accFresh ? VERT_ACC_FRESH : 0);
+
+    if (!baroFresh || !accFresh) {
+        if (vShadow.active) {
+            flags |= VERT_RESET;
+        }
+        vShadow.active = false;
+        verticalEstimatorReset(&vShadow.estimator, 0.0f);
+        vShadow.lastAccel = vShadow.innovation = 0.0f;
+        verticalShadowLog(0.0f, baroFresh ? baroAge : VERTICAL_MAX_BARO_AGE_US, flags);
+        return;
+    }
+
+    const float rawBaro = baro.baroAltitude * 0.01f;
+    if (!vShadow.active) {
+        verticalEstimatorReset(&vShadow.estimator, 0.0f);
+        vShadow.active = true;
+        vShadow.started = vShadow.lastStep = now;
+        vShadow.lastAcc = 0;
+        vShadow.lastBaro = vShadow.lastAcceptedBaro = baro.altitudeSampleTimeUs;
+        vShadow.baroOrigin = rawBaro;
+        vShadow.accSum = vShadow.lastAccel = vShadow.innovation = 0.0f;
+        vShadow.accCount = 0;
+        verticalShadowLog(0.0f, baroAge, flags | VERT_RESET);
+    }
+
+    // Use only newly observed, already filtered/calibrated body acceleration.
+    // R is body -> earth (up-positive Z); stationary upright specific force is +1 g.
+    if (acc.sampleTimeUs != vShadow.lastAcc) {
+        vShadow.lastAcc = acc.sampleTimeUs;
+        const float upG = (rMat[2][0] * acc.accADC[X] +
+                            rMat[2][1] * acc.accADC[Y] +
+                            rMat[2][2] * acc.accADC[Z]) * acc.dev.acc_1G_rec;
+        const float linearUp = (upG - 1.0f) * 9.80665f;
+        if (isfinite(linearUp) && fabsf(linearUp) < 50.0f) {
+            vShadow.accSum += linearUp;
+            vShadow.accCount++;
+        }
+    }
+
+    const uint32_t elapsed = now - vShadow.lastStep;
+    if (elapsed < VERTICAL_SHADOW_PERIOD_US) {
+        return;
+    }
+    if (elapsed > VERTICAL_SHADOW_MAX_STEP_US || vShadow.accCount == 0) {
+        vShadow.active = false;
+        verticalShadowLog(rawBaro - vShadow.baroOrigin, baroAge, flags | VERT_RESET);
+        return;
+    }
+    vShadow.lastStep = now;
+    vShadow.lastAccel = vShadow.accSum / vShadow.accCount;
+    vShadow.accSum = 0.0f;
+    vShadow.accCount = 0;
+    verticalEstimatorPredict(&vShadow.estimator, vShadow.lastAccel, elapsed * 1e-6f);
+    const float relativeBaro = rawBaro - vShadow.baroOrigin;
+
+    // Fuse each pressure conversion once, not every flight-control iteration.
+    if (baro.altitudeSampleTimeUs != vShadow.lastBaro) {
+        vShadow.lastBaro = baro.altitudeSampleTimeUs;
+        if (verticalEstimatorUpdateBaro(&vShadow.estimator, relativeBaro, &vShadow.innovation)) {
+            vShadow.lastAcceptedBaro = vShadow.lastBaro;
+            flags |= VERT_BARO_ACCEPTED;
+        } else {
+            flags |= VERT_BARO_REJECTED;
+        }
+    }
+
+    if (!verticalEstimatorHealthy(&vShadow.estimator)) {
+        vShadow.active = false;
+        verticalShadowLog(relativeBaro, baroAge, flags | VERT_RESET);
+        return;
+    }
+    if ((uint32_t)(now - vShadow.started) >= VERTICAL_WARMUP_US &&
+        (uint32_t)(now - vShadow.lastAcceptedBaro) <= VERTICAL_MAX_BARO_AGE_US) {
+        flags |= VERT_VALID;
+    }
+    verticalShadowLog(relativeBaro, baroAge, flags);
+}
+#endif
+
 
 float getAltitude(void)
 {
@@ -163,6 +304,9 @@ void positionUpdate(void)
     DEBUG(ALTITUDE, 5, alt.gpsAltOffset * 100);
     DEBUG(ALTITUDE, 6, gpsSol.llh.altCm);
     DEBUG(ALTITUDE, 7, gpsSol.numSat);
+#if defined(USE_ACC) && defined(USE_BARO)
+    verticalShadowUpdate();
+#endif
 }
 
 void INIT_CODE positionInit(void)

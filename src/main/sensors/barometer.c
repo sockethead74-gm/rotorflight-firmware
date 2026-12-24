@@ -252,6 +252,7 @@ bool baroIsCalibrationComplete(void)
 
 static void baroSetCalibrationCycles(uint16_t calibrationCyclesRequired)
 {
+    baro.altitudeSampleTimeUs = 0;
     calibCycles = calibrationCyclesRequired;
     currentCycle = 0;
     baroGroundPressureSum = 0;
@@ -361,6 +362,7 @@ uint32_t baroUpdate(timeUs_t currentTimeUs)
 
             if (baroIsCalibrationComplete()) {
                 baro.baroAltitude = lrintf(pressureToAltitude(baroPressure) - baroGroundAltitude);
+                baro.altitudeSampleTimeUs = currentTimeUs;
             }
             else {
                 performBaroCalibrationCycle();
