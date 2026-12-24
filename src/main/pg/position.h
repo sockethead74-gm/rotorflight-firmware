@@ -41,7 +41,6 @@ PG_DECLARE(positionConfig_t, positionConfig);
 
 // Separate experimental PG; stock position settings and layout stay unchanged.
 typedef struct verticalShadowConfig_s {
-    uint16_t pitch_scale; // centidegrees per 1000 units of RF collective setpoint; 0 disables
     uint16_t min_rpm;     // user-verified minimum operating headspeed; 0 disables
     uint16_t kp, ki, kd;  // hundredths of physical-unit gains
     uint16_t altitude_kp; // hundredths of 1/s

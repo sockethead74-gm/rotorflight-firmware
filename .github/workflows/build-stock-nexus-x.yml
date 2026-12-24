@@ -32,7 +32,7 @@ jobs:
       run: make arm_sdk_install
 
     - name: Compile common Rotorflight 4.6
-      run: make STM32F7X2 FC_VER_SUFFIX="vertical-shadow.2" FLASH_CONFIG_ERASE=yes
+      run: make STM32F7X2 FC_VER_SUFFIX="vertical-shadow.3" FLASH_CONFIG_ERASE=yes
 
     - name: Embed and validate both board defaults
       run: |
@@ -43,12 +43,12 @@ jobs:
         from intelhex import IntelHex
         from pathlib import Path
         import struct, re
-        source = Path('obj/rotorflight_4.6.0-vertical-shadow.2_STM32F7X2.hex')
+        source = Path('obj/rotorflight_4.6.0-vertical-shadow.3_STM32F7X2.hex')
         firmware = IntelHex(str(source))
-        assert b'4.6.0-vertical-shadow.2\x00' in bytes(firmware.tobinarray()), 'Firmware build label missing'
+        assert b'4.6.0-vertical-shadow.3\x00' in bytes(firmware.tobinarray()), 'Firmware build label missing'
         header = '## Rotorflight Custom Defaults'
         for board, config in [('NEXUS_X', '/tmp/nexus.config'), ('NEXUS_XR', '/tmp/nexus_xr.config')]:
-            output = Path(f'obj/rotorflight_4.6.0-vertical-shadow.2_{board}_VERTICAL_SHADOW.hex')
+            output = Path(f'obj/rotorflight_4.6.0-vertical-shadow.3_{board}_VERTICAL_SHADOW.hex')
             image = IntelHex(str(source))
             original = image.todict()
             start, end = struct.unpack('<II', bytes(original[a] for a in range(0x08002800, 0x08002808)))
@@ -87,13 +87,13 @@ jobs:
     - name: Upload Nexus-X firmware
       uses: actions/upload-artifact@v4
       with:
-        name: Rotorflight-4.6.0-vertical-shadow.2-NEXUS-X
-        path: obj/rotorflight_4.6.0-vertical-shadow.2_NEXUS_X_VERTICAL_SHADOW.hex
+        name: Rotorflight-4.6.0-vertical-shadow.3-NEXUS-X
+        path: obj/rotorflight_4.6.0-vertical-shadow.3_NEXUS_X_VERTICAL_SHADOW.hex
         if-no-files-found: error
 
     - name: Upload Nexus-XR firmware
       uses: actions/upload-artifact@v4
       with:
-        name: Rotorflight-4.6.0-vertical-shadow.2-NEXUS-XR
-        path: obj/rotorflight_4.6.0-vertical-shadow.2_NEXUS_XR_VERTICAL_SHADOW.hex
+        name: Rotorflight-4.6.0-vertical-shadow.3-NEXUS-XR
+        path: obj/rotorflight_4.6.0-vertical-shadow.3_NEXUS_XR_VERTICAL_SHADOW.hex
         if-no-files-found: error

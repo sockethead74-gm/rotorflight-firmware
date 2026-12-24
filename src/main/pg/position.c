@@ -37,9 +37,8 @@ PG_RESET_TEMPLATE(positionConfig_t, positionConfig,
     .vario_lpf = 50,
 );
 
-PG_REGISTER_WITH_RESET_TEMPLATE(verticalShadowConfig_t, verticalShadowConfig, PG_VERTICAL_SHADOW, 0);
+PG_REGISTER_WITH_RESET_TEMPLATE(verticalShadowConfig_t, verticalShadowConfig, PG_VERTICAL_SHADOW, 1);
 PG_RESET_TEMPLATE(verticalShadowConfig_t, verticalShadowConfig,
-    .pitch_scale = 0,
     .min_rpm = 0,
     .kp = 150,
     .ki = 50,

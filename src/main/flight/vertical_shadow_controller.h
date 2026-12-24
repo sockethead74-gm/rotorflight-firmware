@@ -9,6 +9,7 @@
 typedef enum { VS_OFF, VS_BRAKE, VS_HOLD, VS_LOCKOUT } vsMode_e;
 typedef struct {
     float kp, ki, kd, altitudeKp, maxVelocity, maxCorrection;
+    float minPitch, maxPitch; // active profile/mixer intersection in degrees
 } vsConfig_t;
 typedef struct {
     bool requested, switchValid, eligible, attitudeAllowed, learnEligible;
@@ -27,6 +28,28 @@ static inline float vsClamp(float x, float lo, float hi)
     return fminf(fmaxf(x, lo), hi);
 }
 
+// Rotorflight collective setpoint 1000 corresponds to nominal 12 degrees.
+// The active rate curve and mixer input limits are in the same setpoint units.
+#define VS_DEG_PER_SETPOINT 0.012f
+
+static inline bool vsPitchBounds(float rateMin, float rateMax, float mixerMin, float mixerMax,
+                                 float *minPitch, float *maxPitch)
+{
+    if (!isfinite(rateMin) || !isfinite(rateMax) || !isfinite(mixerMin) || !isfinite(mixerMax) ||
+        rateMin >= rateMax || mixerMin >= mixerMax) {
+        *minPitch = *maxPitch = 0;
+        return false;
+    }
+    *minPitch = fmaxf(rateMin, mixerMin) * VS_DEG_PER_SETPOINT;
+    *maxPitch = fminf(rateMax, mixerMax) * VS_DEG_PER_SETPOINT;
+    return *minPitch < *maxPitch && *maxPitch > 0;
+}
+
+static inline float vsOutside(float value, float lo, float hi)
+{
+    return fabsf(value - vsClamp(value, lo, hi));
+}
+
 static inline void vsClearOutput(vsController_t *s)
 {
     s->targetV = s->targetZ = s->settle = s->integral = 0;
@@ -38,7 +61,8 @@ static inline void vsControllerStep(vsController_t *s, const vsConfig_t *c, cons
 {
     // Invalid data cannot enter the controller or generate a shadow request.
     const bool valid = in->switchValid && in->eligible && isfinite(in->dt) && in->dt > 0 && in->dt <= 0.1f &&
-        isfinite(in->z) && isfinite(in->v) && isfinite(in->a) && isfinite(in->manualPitch);
+        isfinite(in->z) && isfinite(in->v) && isfinite(in->a) && isfinite(in->manualPitch) &&
+        isfinite(c->minPitch) && isfinite(c->maxPitch) && c->minPitch < c->maxPitch && c->maxPitch > 0;
     s->learning = false;
     if (!valid) {
         s->hoverValid = false;
@@ -49,6 +73,22 @@ static inline void vsControllerStep(vsController_t *s, const vsConfig_t *c, cons
         return;
     }
     const float dt = in->dt;
+    if (s->learnTime > 0 && (s->learnMean < c->minPitch || s->learnMean > c->maxPitch ||
+        s->learnStart < c->minPitch || s->learnStart > c->maxPitch)) {
+        s->learnTime = 0;
+    }
+    // Profile/mixer limits are live. A previously learned pitch outside a changed
+    // envelope is no longer usable; require a valid manual learning window again.
+    if (s->hoverValid && (s->hover < c->minPitch || s->hover > c->maxPitch)) {
+        s->hoverValid = false;
+        s->learnTime = 0;
+        if (in->requested) {
+            s->mode = VS_LOCKOUT;
+            s->observedOff = false;
+            vsClearOutput(s);
+            return;
+        }
+    }
     // 5 Hz first-order LPF on independent measured acceleration (no derivative kick).
     s->filteredAccel += (dt / (0.031831f + dt)) * (in->a - s->filteredAccel);
     s->hoverAge = fminf(s->hoverAge + dt, 3600.0f);
@@ -65,7 +105,8 @@ static inline void vsControllerStep(vsController_t *s, const vsConfig_t *c, cons
         s->observedOff = true;
         vsClearOutput(s);
         // Learn only in manual settled flight, with a contiguous 1 s stable window.
-        if (in->attitudeAllowed && in->learnEligible && fabsf(in->v) <= 0.10f && fabsf(in->a) <= 0.30f && in->manualPitch > 0) {
+        if (in->attitudeAllowed && in->learnEligible && fabsf(in->v) <= 0.10f && fabsf(in->a) <= 0.30f && in->manualPitch > 0 &&
+            in->manualPitch >= c->minPitch && in->manualPitch <= c->maxPitch) {
             if (s->learnTime <= 0 || fabsf(in->manualPitch - s->learnStart) > 0.25f) {
                 s->learnTime = 0;
                 s->learnMean = s->learnStart = in->manualPitch;
@@ -117,6 +158,10 @@ static inline void vsControllerStep(vsController_t *s, const vsConfig_t *c, cons
     if (s->mode == VS_HOLD) {
         s->targetV = vsClamp(c->altitudeKp * (s->targetZ - in->z), -c->maxVelocity, c->maxVelocity);
     }
+    // Limit correction in both directions using the intersection of the fixed
+    // +/-2 deg hover envelope and the live (possibly asymmetric) command bounds.
+    const float correctionMin = fmaxf(-c->maxCorrection, c->minPitch - s->hover);
+    const float correctionMax = fminf(c->maxCorrection, c->maxPitch - s->hover);
     const float error = s->targetV - in->v;
     s->p = c->kp * error;
     s->d = -c->kd * s->filteredAccel;
@@ -124,15 +169,17 @@ static inline void vsControllerStep(vsController_t *s, const vsConfig_t *c, cons
     const float current = s->p + s->integral + s->d;
     // Conditional integration: allow unwinding, never integrate into saturation.
     if (c->ki <= 0) s->integral = 0;
-    else if (!((current >= c->maxCorrection && delta > 0) ||
-               (current <= -c->maxCorrection && delta < 0))) {
+    else if (!((current >= correctionMax && delta > 0) ||
+               (current <= correctionMin && delta < 0))) {
         const float next = vsClamp(s->integral + delta, -c->maxCorrection, c->maxCorrection);
         const float before = s->p + s->d + next;
-        if (fabsf(before) <= c->maxCorrection || fabsf(before) < fabsf(current)) s->integral = next;
+        if (vsOutside(before, correctionMin, correctionMax) <= vsOutside(current, correctionMin, correctionMax)) {
+            s->integral = next;
+        }
     }
     s->i = s->integral;
     const float raw = s->p + s->i + s->d;
-    s->correction = vsClamp(raw, -c->maxCorrection, c->maxCorrection);
+    s->correction = vsClamp(raw, correctionMin, correctionMax);
     s->limited = fabsf(raw - s->correction) > 0.00001f;
-    s->command = s->hover + s->correction;
+    s->command = vsClamp(s->hover + s->correction, c->minPitch, c->maxPitch);
 }

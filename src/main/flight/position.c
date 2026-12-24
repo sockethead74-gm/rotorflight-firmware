@@ -78,6 +78,8 @@ static FAST_DATA altState_t alt;
 #include "flight/vertical_estimator.h"
 #include "flight/vertical_shadow_controller.h"
 #include "flight/setpoint.h"
+#include "fc/rc_rates.h"
+#include "pg/mixer.h"
 #include "flight/motors.h"
 #include "flight/governor.h"
 #include "flight/rescue.h"
@@ -136,14 +138,21 @@ static void verticalControllerLog(int estimatorFlags)
         chan < rxRuntimeState.channelCount && rxOk && isfinite(rcInput[chan]);
     const bool requested = switchValid && rcInput[chan] >= 1750.0f;
     const float tilt = rMat[2][2];
-    const bool pitchConfigured = cfg->pitch_scale > 0 && cfg->min_rpm > 0;
+    // Read the current rate curve, not a fixed profile index. Mixer input
+    // endpoints are applied to pidGetCollective() (setpoint / 1000).
+    const mixerInput_t *collective = mixerInputs(MIXER_IN_STABILIZED_COLLECTIVE);
+    float minPitch, maxPitch;
+    const bool boundsValid = vsPitchBounds(applyRatesCurve(FD_COLL, -1.0f),
+        applyRatesCurve(FD_COLL, 1.0f), collective->min, collective->max, &minPitch, &maxPitch);
+    const bool pitchConfigured = boundsValid && cfg->min_rpm > 0;
+    const float manualPitch = getSetpoint(FD_COLL) * VS_DEG_PER_SETPOINT;
     const bool powered = ARMING_FLAG(ARMED) && isAirborne() && isSpooledUp() &&
         getGovernorState() == GOV_STATE_ACTIVE && getHeadSpeedf() >= cfg->min_rpm;
     const bool noRescue = getRescueState() == RESCUE_STATE_OFF &&
         !FLIGHT_MODE(RESCUE_MODE) && !FLIGHT_MODE(GPS_RESCUE_MODE);
     const bool healthy = (estimatorFlags & VERT_VALID) != 0 && !(estimatorFlags & VERT_RESET);
     const vsConfig_t c = {cfg->kp * .01f, cfg->ki * .01f, cfg->kd * .01f,
-        cfg->altitude_kp * .01f, cfg->max_v * .01f, 2.0f};
+        cfg->altitude_kp * .01f, cfg->max_v * .01f, 2.0f, minPitch, maxPitch};
     const vsInput_t in = {
         .requested = requested, .switchValid = switchValid,
         .eligible = healthy && pitchConfigured && powered && noRescue && isfinite(tilt),
@@ -151,7 +160,7 @@ static void verticalControllerLog(int estimatorFlags)
         .learnEligible = tilt >= 0.96592583f, // cos(15 deg)
         .dt = dt, .z = vShadow.estimator.z, .v = vShadow.estimator.v,
         .a = vShadow.lastAccel - vShadow.estimator.bias,
-        .manualPitch = getSetpoint(FD_COLL) * (cfg->pitch_scale * 0.00001f),
+        .manualPitch = isfinite(manualPitch) && boundsValid ? vsClamp(manualPitch, minPitch, maxPitch) : NAN,
     };
     vsControllerStep(&vController, &c, &in);
 
