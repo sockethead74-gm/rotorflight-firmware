@@ -28,7 +28,7 @@ jobs:
       run: make arm_sdk_install
 
     - name: Compile common Rotorflight 4.6
-      run: make STM32F7X2 FC_VER_SUFFIX="" FLASH_CONFIG_ERASE=yes
+      run: make STM32F7X2 FC_VER_SUFFIX="vertical-shadow.1" FLASH_CONFIG_ERASE=yes
 
     - name: Embed and validate both board defaults
       run: |
@@ -39,9 +39,12 @@ jobs:
         from intelhex import IntelHex
         from pathlib import Path
         import struct, re
-        source = Path('obj/rotorflight_4.6.0_STM32F7X2.hex')
+        source = Path('obj/rotorflight_4.6.0-vertical-shadow.1_STM32F7X2.hex')
+        firmware = IntelHex(str(source))
+        assert b'4.6.0-vertical-shadow.1\x00' in bytes(firmware.tobinarray()), 'Firmware build label missing'
+        header = '## Rotorflight Custom Defaults'
         for board, config in [('NEXUS_X', '/tmp/nexus.config'), ('NEXUS_XR', '/tmp/nexus_xr.config')]:
-            output = Path(f'obj/rotorflight_4.6.0_{board}_VERTICAL_SHADOW.hex')
+            output = Path(f'obj/rotorflight_4.6.0-vertical-shadow.1_{board}_VERTICAL_SHADOW.hex')
             image = IntelHex(str(source))
             original = image.todict()
             start, end = struct.unpack('<II', bytes(original[a] for a in range(0x08002800, 0x08002808)))
@@ -57,27 +60,36 @@ jobs:
             assert f'board_name {board}' in cleaned
             assert 'manufacturer_id RDMS' in cleaned
             assert 'board_design F7C5' in cleaned
-            payload = ('\n'.join(cleaned) + '\n\0').encode('ascii')
+            # The firmware's hasCustomDefaults() requires this exact prefix at
+            # the beginning of the reserved region, not the .config version comment.
+            assert all(f'resource SERVO {i} {pin}' in cleaned for i, pin in enumerate(('B04', 'B05', 'B00', 'A15'), 1))
+            assert all(line in cleaned for line in ('timer B04 AF2', 'timer B05 AF2', 'timer B00 AF2', 'timer A15 AF1'))
+            info = [header, f'# config: RDMS-{board}.config', f'# board: {board}', '# make: RDMS',
+                    '# hash: 1d9cb4dc6f85c7895c2b089f4b8aa776ca3d3bd3', '##']
+            payload = ('\n'.join(info + cleaned) + '\n\0').encode('ascii')
             assert len(payload) <= end - start
             assert not any(a in original for a in range(start, start + len(payload)))
             image.puts(start, payload)
             image.write_hex_file(str(output))
             expected = dict(original)
             expected.update({start+i: b for i,b in enumerate(payload)})
-            assert IntelHex(str(output)).todict() == expected
+            flashed = IntelHex(str(output))
+            assert flashed.todict() == expected
+            assert bytes(flashed[a] for a in range(start, start + len(header))) == header.encode('ascii')
+            assert bytes(flashed[a] for a in range(start, start + len(payload))) == payload
             print(f'{board}: Validated {len(payload)} configuration bytes at {start:#010x}; all original bytes preserved.')
         PY
 
     - name: Upload Nexus-X firmware
       uses: actions/upload-artifact@v4
       with:
-        name: Rotorflight-4.6.0-Vertical-Shadow-NEXUS-X
-        path: obj/rotorflight_4.6.0_NEXUS_X_VERTICAL_SHADOW.hex
+        name: Rotorflight-4.6.0-vertical-shadow.1-NEXUS-X
+        path: obj/rotorflight_4.6.0-vertical-shadow.1_NEXUS_X_VERTICAL_SHADOW.hex
         if-no-files-found: error
 
     - name: Upload Nexus-XR firmware
       uses: actions/upload-artifact@v4
       with:
-        name: Rotorflight-4.6.0-Vertical-Shadow-NEXUS-XR
-        path: obj/rotorflight_4.6.0_NEXUS_XR_VERTICAL_SHADOW.hex
+        name: Rotorflight-4.6.0-vertical-shadow.1-NEXUS-XR
+        path: obj/rotorflight_4.6.0-vertical-shadow.1_NEXUS_XR_VERTICAL_SHADOW.hex
         if-no-files-found: error
