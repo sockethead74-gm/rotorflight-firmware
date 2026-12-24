@@ -152,12 +152,11 @@ static void verticalControllerLog(int estimatorFlags)
         !FLIGHT_MODE(RESCUE_MODE) && !FLIGHT_MODE(GPS_RESCUE_MODE);
     const bool healthy = (estimatorFlags & VERT_VALID) != 0 && !(estimatorFlags & VERT_RESET);
     const vsConfig_t c = {cfg->kp * .01f, cfg->ki * .01f, cfg->kd * .01f,
-        cfg->altitude_kp * .01f, cfg->max_v * .01f, 2.0f, minPitch, maxPitch};
+        cfg->altitude_kp * .01f, cfg->max_v * .01f, cfg->max_correction * .01f, minPitch, maxPitch, cfg->hover_pitch * .01f};
     const vsInput_t in = {
         .requested = requested, .switchValid = switchValid,
         .eligible = healthy && pitchConfigured && powered && noRescue && isfinite(tilt),
         .attitudeAllowed = tilt >= 0.70710678f, // cos(45 deg)
-        .learnEligible = tilt >= 0.96592583f, // cos(15 deg)
         .dt = dt, .z = vShadow.estimator.z, .v = vShadow.estimator.v,
         .a = vShadow.lastAccel - vShadow.estimator.bias,
         .manualPitch = isfinite(manualPitch) && boundsValid ? vsClamp(manualPitch, minPitch, maxPitch) : NAN,
@@ -166,7 +165,7 @@ static void verticalControllerLog(int estimatorFlags)
 
     // Mode 0=off 1=braking 2=hold 3=lockout; other bits are independent flags.
     const int status = vController.mode | (vController.hoverValid ? 4 : 0) |
-        (vController.learning ? 8 : 0) | (vController.limited ? 16 : 0) |
+        (vController.limited ? 16 : 0) |
         (healthy ? 32 : 0) | (in.attitudeAllowed ? 64 : 0) |
         (requested ? 128 : 0) | (powered ? 256 : 0) |
         (pitchConfigured ? 512 : 0) | (switchValid ? 1024 : 0) |

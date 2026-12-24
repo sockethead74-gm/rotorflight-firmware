@@ -2,14 +2,16 @@
 #include <stdio.h>
 #include "../src/main/flight/vertical_shadow_controller.h"
 
-static const vsConfig_t config = {1.5f, 0.5f, 0, 1.0f, 0.5f, 2.0f, -14.0f, 14.0f};
-static vsInput_t input = {.dt=.01f,.eligible=true,.switchValid=true,.attitudeAllowed=true,.learnEligible=true,.manualPitch=5};
+static const vsConfig_t config = {1.5f, 0.5f, 0, 1.0f, 0.5f, 5.0f, -14.0f, 14.0f, 5.0f};
+static vsInput_t input = {.dt=.01f,.eligible=true,.switchValid=true,.attitudeAllowed=true,.manualPitch=5};
 static void steps(vsController_t *s, unsigned n) { while(n--) vsControllerStep(s,&config,&input); }
 
 int main(void) {
     vsController_t s={0};
     input.requested=true; steps(&s,1); assert(s.mode==VS_LOCKOUT);
-    input.requested=false; steps(&s,110); assert(s.hoverValid && s.learning && fabsf(s.hover-5)<.001);
+    input.requested=false; input.v=2; input.a=1; steps(&s,1);
+    assert(s.hoverValid && s.mode==VS_OFF && s.hover==5 && s.command==0);
+    input.a=0;
     input.v=1; input.manualPitch=6; input.requested=true; steps(&s,1);
     assert(s.mode==VS_BRAKE && s.targetV==0 && s.p<0 && s.d==0);
     assert(fabsf(s.command-input.manualPitch)<.6f);
@@ -18,11 +20,11 @@ int main(void) {
     input.v=.16f; steps(&s,1); assert(s.settle==0);
     input.v=.1f; steps(&s,31); assert(s.mode==VS_HOLD && s.targetZ==1);
     input.z=2; steps(&s,1); assert(s.targetV==-.5f);
-    input.v=2; steps(&s,200); assert(s.mode==VS_HOLD && s.command>=3 && s.command<=7);
-    assert(fabsf(s.integral)<=2);
+    input.v=2; steps(&s,200); assert(s.mode==VS_HOLD && s.command>=0 && s.command<=10);
+    assert(fabsf(s.integral)<=5);
     input.eligible=false; steps(&s,1); assert(s.mode==VS_LOCKOUT && s.command==0);
     input.eligible=true; steps(&s,1); assert(s.mode==VS_LOCKOUT && s.command==0);
-    input.requested=false; input.v=0; steps(&s,110); assert(s.hoverValid);
+    input.requested=false; input.v=0; steps(&s,1); assert(s.hoverValid);
     input.requested=true; input.v=-1; steps(&s,1); assert(s.mode==VS_BRAKE && s.p>0);
     vsConfig_t withD=config; withD.kd=1; input.a=1; vsControllerStep(&s,&withD,&input); assert(s.d<0);
     input.attitudeAllowed=false; steps(&s,1); assert(s.mode==VS_LOCKOUT && s.hoverValid);
@@ -41,30 +43,35 @@ int main(void) {
     assert(!vsPitchBounds(NAN,1000,-1000,1000,&lo,&hi));
     assert(!vsPitchBounds(-1000,1000,1000,-1000,&lo,&hi));
 
-    // Learn at 7.5 degrees, engage while descending, then switch 14 -> 8.
+    // Configure 7.5 degrees, engage while descending, then switch 14 -> 8.
     // Upper correction is now only +0.5 degrees; neither command nor integral
     // may wind up into the reduced envelope.
     s=(vsController_t){0};
     input=(vsInput_t){.dt=.01f,.eligible=true,.switchValid=true,.attitudeAllowed=true,
-        .learnEligible=true,.manualPitch=7.5f};
-    steps(&s,110); assert(s.hoverValid && fabsf(s.hover-7.5f)<.001f);
-    input.requested=true; input.v=-2; steps(&s,100);
+        .manualPitch=7.5f};
+    vsConfig_t high=config; high.hoverPitch=7.5f;
+    vsControllerStep(&s,&high,&input); assert(s.hoverValid && fabsf(s.hover-7.5f)<.001f);
+    input.requested=true; input.v=-2; for (int n=0;n<100;n++) vsControllerStep(&s,&high,&input);
     assert(s.mode==VS_BRAKE && s.command>8);
-    vsConfig_t narrow=config; narrow.minPitch=-8; narrow.maxPitch=8;
+    vsConfig_t narrow=high; narrow.minPitch=-8; narrow.maxPitch=8;
     vsControllerStep(&s,&narrow,&input);
     assert(s.mode==VS_BRAKE && s.command<=8 && s.limited);
     float oldI=s.integral;
     for (int n=0;n<100;n++) vsControllerStep(&s,&narrow,&input);
     assert(s.command<=8 && s.integral<=oldI+.0001f);
-    // An even narrower profile excludes learned hover: lock out until relearned.
+    // An even narrower profile excludes configured hover: lock out.
     narrow.maxPitch=7;
     vsControllerStep(&s,&narrow,&input);
     assert(s.mode==VS_LOCKOUT && !s.hoverValid && s.command==0);
+    narrow.maxPitch=8;
+    vsControllerStep(&s,&narrow,&input); assert(s.mode==VS_LOCKOUT);
+    input.requested=false; vsControllerStep(&s,&narrow,&input); assert(s.mode==VS_OFF);
+    input.requested=true; vsControllerStep(&s,&narrow,&input); assert(s.mode==VS_BRAKE);
     // Test asymmetric lower mixer clamp and anti-windup.
     s=(vsController_t){0};
     input=(vsInput_t){.dt=.01f,.eligible=true,.switchValid=true,.attitudeAllowed=true,
-        .learnEligible=true,.manualPitch=5};
-    steps(&s,110);
+        .manualPitch=5};
+    steps(&s,1);
     input.requested=true; input.v=2; steps(&s,100);
     narrow=config; narrow.minPitch=4.8f; narrow.maxPitch=12;
     vsControllerStep(&s,&narrow,&input);
@@ -73,10 +80,27 @@ int main(void) {
     for (int n=0;n<100;n++) vsControllerStep(&s,&narrow,&input);
     assert(s.command>=4.8f && s.integral>=oldI-.0001f);
     // Widening restores authority without modifying the nominal pitch scale.
-    vsControllerStep(&s,&config,&input); assert(s.command>=3 && s.command<4.8f);
+    vsControllerStep(&s,&config,&input); assert(s.command>=0 && s.command<4.8f);
     // Exercise malformed bounds: never produce a shadow command.
     narrow.minPitch=13; narrow.maxPitch=12;
     vsControllerStep(&s,&narrow,&input); assert(s.mode==VS_LOCKOUT && s.command==0);
 
-    puts("Vertical shadow: learning, engagement, braking, hold, limits, D feedback, lockout passed");
+    // Both directions reach the default 0..10 degree envelope, and the
+    // integral does not accumulate further into sustained saturation.
+    s=(vsController_t){0};
+    input=(vsInput_t){.dt=.01f,.eligible=true,.switchValid=true,.attitudeAllowed=true,.manualPitch=5};
+    steps(&s,1); input.requested=true; input.v=-10; steps(&s,1);
+    assert(s.mode==VS_BRAKE && s.limited && fabsf(s.command-10)<.001f);
+    oldI=s.integral; steps(&s,500); assert(fabsf(s.integral-oldI)<.001f);
+    input.v=10; steps(&s,500); assert(s.limited && fabsf(s.command)<.001f);
+    oldI=s.integral; steps(&s,500); assert(fabsf(s.integral-oldI)<.001f);
+    // CLI-configured correction is honored; a narrower rate profile wins.
+    vsConfig_t custom=config; custom.maxCorrection=3;
+    vsControllerStep(&s,&custom,&input); assert(fabsf(s.command-2)<.001f);
+    input.v=-10; custom.maxCorrection=5; custom.maxPitch=8;
+    vsControllerStep(&s,&custom,&input); assert(fabsf(s.command-8)<.001f && s.limited);
+    custom.maxCorrection=NAN;
+    vsControllerStep(&s,&custom,&input); assert(s.mode==VS_LOCKOUT && s.command==0);
+
+    puts("Vertical shadow: fixed feedforward, immediate engagement, braking, hold, limits, D feedback, lockout passed");
 }

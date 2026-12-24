@@ -1738,6 +1738,8 @@ const clivalue_t valueTable[] = {
     { "model_tell_capacity",  VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = MODEL_TELL_CAPACITY, PG_PILOT_CONFIG, offsetof(pilotConfig_t, modelFlags) },
 
 // Experimental vertical shadow (no actuator authority)
+    { "vert_shadow_hover_pitch", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 3000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, hover_pitch) },
+    { "vert_shadow_max_correction", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 1500 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, max_correction) },
     { "vert_shadow_min_rpm", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 10000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, min_rpm) },
     { "vert_shadow_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, kp) },
     { "vert_shadow_ki", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, ki) },

@@ -41,6 +41,8 @@ PG_DECLARE(positionConfig_t, positionConfig);
 
 // Separate experimental PG; stock position settings and layout stay unchanged.
 typedef struct verticalShadowConfig_s {
+    uint16_t max_correction; // maximum symmetric hover-relative correction, centidegrees
+    uint16_t hover_pitch; // nominal upright hover feedforward, centidegrees
     uint16_t min_rpm;     // user-verified minimum operating headspeed; 0 disables
     uint16_t kp, ki, kd;  // hundredths of physical-unit gains
     uint16_t altitude_kp; // hundredths of 1/s
