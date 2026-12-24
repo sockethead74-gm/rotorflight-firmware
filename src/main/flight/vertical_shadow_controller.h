@@ -105,11 +105,9 @@ static inline void vsControllerStep(vsController_t *s, const vsConfig_t *c, cons
         s->mode = VS_BRAKE;
         s->targetZ = in->z; // diagnostic only until HOLD
         s->targetV = s->settle = 0;
-        // Match manual pitch at entry if feasible inside the correction envelope.
-        const float initialP = -c->kp * in->v;
-        const float initialD = -c->kd * s->filteredAccel;
-        s->integral = c->ki > 0 ? vsClamp(in->manualPitch - s->hover - initialP - initialD,
-            -c->maxCorrection, c->maxCorrection) : 0;
+        // Start braking without cancelling P/D feedback to match pilot pitch.
+        // Normal conditional integration begins below, including this step.
+        s->integral = 0;
     }
     if (s->mode == VS_BRAKE) {
         s->targetV = 0;

@@ -14,7 +14,7 @@ int main(void) {
     input.a=0;
     input.v=1; input.manualPitch=6; input.requested=true; steps(&s,1);
     assert(s.mode==VS_BRAKE && s.targetV==0 && s.p<0 && s.d==0);
-    assert(fabsf(s.command-input.manualPitch)<.6f);
+    assert(fabsf(s.integral + .005f)<.0001f && fabsf(s.command - 3.495f)<.001f);
     assert(s.hover==5);
     input.v=.1f; input.z=1; steps(&s,20); assert(s.mode==VS_BRAKE);
     input.v=.16f; steps(&s,1); assert(s.settle==0);
@@ -101,6 +101,23 @@ int main(void) {
     vsControllerStep(&s,&custom,&input); assert(fabsf(s.command-8)<.001f && s.limited);
     custom.maxCorrection=NAN;
     vsControllerStep(&s,&custom,&input); assert(s.mode==VS_LOCKOUT && s.command==0);
+
+    // Reproduce both high-speed engagement cases from the v0.4 flight.
+    // A zero-initialized I receives only the normal first integration step.
+    s=(vsController_t){0};
+    input=(vsInput_t){.dt=.01f,.eligible=true,.switchValid=true,.attitudeAllowed=true,
+        .manualPitch=7.2f,.v=2.98f};
+    steps(&s,1); input.requested=true; steps(&s,1);
+    assert(s.mode==VS_BRAKE && fabsf(s.integral + .0149f)<.0001f);
+    assert(fabsf(s.command - .5151f)<.001f);
+    input.requested=false; steps(&s,1);
+    input.manualPitch=2.556f; input.v=-2.9f; input.requested=true; steps(&s,1);
+    assert(s.mode==VS_BRAKE && fabsf(s.integral - .0145f)<.0001f);
+    assert(fabsf(s.command - 9.3645f)<.001f);
+    // Retain accumulated I when braking settles into HOLD.
+    input.v=-1; steps(&s,20); oldI=s.integral;
+    input.v=0; steps(&s,31);
+    assert(s.mode==VS_HOLD && fabsf(s.integral-oldI)<.0001f);
 
     puts("Vertical shadow: fixed feedforward, immediate engagement, braking, hold, limits, D feedback, lockout passed");
 }
