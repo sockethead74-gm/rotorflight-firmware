@@ -1,0 +1,33 @@
+name: Build Stock Nexus-X
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - stock-nexus-x
+    paths:
+      - '.github/workflows/build-stock-nexus-x.yml'
+
+jobs:
+
+  build:
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+    - name: Check out repository
+      uses: actions/checkout@v4
+
+    - name: Install ARM tools
+      run: make arm_sdk_install
+
+    - name: Compile stock Rotorflight 4.6
+      run: make STM32F7X2 FC_VER_SUFFIX="" FLASH_CONFIG_ERASE=yes
+
+    - name: Upload firmware
+      uses: actions/upload-artifact@v4
+      with:
+        name: Rotorflight-4.6.0-Stock-STM32F7X2
+        path: obj/*.hex
+        if-no-files-found: error
