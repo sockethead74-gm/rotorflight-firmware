@@ -71,6 +71,7 @@
 #include "flight/pid.h"
 #include "flight/imu.h"
 #include "flight/mixer.h"
+#include "flight/motors.h"
 #include "flight/pid.h"
 #include "flight/trainer.h"
 #include "flight/position.h"
@@ -151,6 +152,10 @@ static int armingEnabledWiggle = WIGGLE_NOT_DONE;
 
 static timeMs_t armingErrorWiggleTime = 0;
 
+// Only set on an arm that uses the expanded DShot throttle-hold range.
+static float dshotArmingHoldThreshold;
+static bool dshotArmingHoldNeedsLow;
+
 static bool isCalibrating(void)
 {
     return (sensors(SENSOR_GYRO) && !gyroIsCalibrationComplete())
@@ -230,6 +235,59 @@ static bool accNeedsCalibration(void)
 }
 #endif
 
+static float getDshotArmingDeadband(void)
+{
+#if defined(USE_DSHOT) && defined(USE_MOTOR)
+    // The existing deadband applies only to a non-reversible main motor.
+    if (isMotorProtocolDshot() && getMotorCount() == 1 &&
+        motorConfig()->dev.motorControlMode[0] == MOTOR_CONTROL_UNIDIR) {
+        return MIN(motorConfig()->dshotThrottleDeadband, 200) / 1000.0f;
+    }
+#endif
+    return 0.0f;
+}
+
+static bool canArmAtDshotHold(void)
+{
+#if defined(USE_DSHOT) && defined(USE_MOTOR)
+    const float deadband = getDshotArmingDeadband();
+    return deadband > 0.0f &&
+        rxIsReceivingSignal() && rxAreFlightChannelsValid() &&
+        !failsafeIsActive() && !IS_RC_MODE_ACTIVE(BOXFAILSAFE) &&
+        !IS_RC_MODE_ACTIVE(BOXGOVBYPASS) &&
+        getThrottleInput() <= deadband &&
+        governorCanArmAtDshotHold(deadband) &&
+        !hasMotorOverride(0) && getMotorOutput(0) == 0 &&
+        getMotorRawRPMf(0) == 0.0f && getMotorRPM(0) == 0;
+#else
+    return false;
+#endif
+}
+
+// Latch the motor stop until a valid receiver command deliberately leaves the
+// deadband. Once released, it stays released until the next arm/disarm cycle.
+bool isDshotArmingHoldActive(void)
+{
+    if (dshotArmingHoldThreshold > 0.0f && ARMING_FLAG(ARMED)) {
+        if (!rxIsReceivingSignal() || !rxAreFlightChannelsValid() ||
+            failsafeIsActive() || IS_RC_MODE_ACTIVE(BOXFAILSAFE) ||
+            IS_RC_MODE_ACTIVE(BOXGOVBYPASS)) {
+            // Require a fresh low command after any interrupted RX/hold.
+            dshotArmingHoldNeedsLow = true;
+            return true;
+        }
+        if (getThrottleInput() <= dshotArmingHoldThreshold) {
+            dshotArmingHoldNeedsLow = false;
+            return true;
+        }
+        if (dshotArmingHoldNeedsLow || !(getThrottleInput() > dshotArmingHoldThreshold)) {
+            return true;
+        }
+        dshotArmingHoldThreshold = 0.0f;
+    }
+    return false;
+}
+
 void updateArmingStatus(void)
 {
     if (ARMING_FLAG(ARMED))
@@ -275,7 +333,7 @@ void updateArmingStatus(void)
             unsetArmingDisabled(ARMING_DISABLED_BOXFAILSAFE);
         }
 
-        if (!isThrottleOff()) {
+        if (!isThrottleOff() && !canArmAtDshotHold()) {
             setArmingDisabled(ARMING_DISABLED_THROTTLE);
         } else {
             unsetArmingDisabled(ARMING_DISABLED_THROTTLE);
@@ -434,6 +492,8 @@ void disarm(flightLogDisarmReason_e reason)
     if (ARMING_FLAG(ARMED)) {
         ENABLE_ARMING_FLAG(WAS_EVER_ARMED);
         DISABLE_ARMING_FLAG(ARMED);
+        dshotArmingHoldThreshold = 0.0f;
+        dshotArmingHoldNeedsLow = false;
         lastDisarmTimeUs = micros();
 
         armingDelayed = ARMING_NOT_DELAYED;
@@ -506,6 +566,14 @@ void tryArm(void)
         osdSuppressStats(false);
 #endif
 
+        // Recheck the special case at the actual arm transition, not just
+        // before the optional arming wiggle or DShot beacon delay.
+        if (!isThrottleOff() && !canArmAtDshotHold()) {
+            setArmingDisabled(ARMING_DISABLED_THROTTLE);
+            return;
+        }
+        dshotArmingHoldThreshold = isThrottleOff() ? 0.0f : getDshotArmingDeadband();
+        dshotArmingHoldNeedsLow = false;
         ENABLE_ARMING_FLAG(ARMED);
 
         armingDelayed = ARMING_NOT_DELAYED;

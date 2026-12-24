@@ -34,6 +34,7 @@
 #include "drivers/time.h"
 
 #include "fc/runtime_config.h"
+#include "fc/core.h"
 #include "fc/rc_controls.h"
 #include "fc/rc.h"
 
@@ -245,6 +246,19 @@ int getGovernorState(void)
     return gov.state;
 }
 
+// Limit the new arm exception to governor configurations whose initial
+// IDLE output cannot exceed the configured DShot motor-stop region.
+bool governorCanArmAtDshotHold(float deadband)
+{
+    if (gov.govMode == GOV_MODE_NONE) {
+        return true;
+    }
+    return (gov.govMode == GOV_MODE_DIRECT || gov.govMode == GOV_MODE_ELECTRIC) &&
+        gov.state == GOV_STATE_THROTTLE_OFF &&
+        (gov.throttleType == GOV_THROTTLE_NORMAL || gov.throttleType == GOV_THROTTLE_SWITCH) &&
+        gov.idleThrottle <= deadband && gov.handoverThrottle > deadband;
+}
+
 float getGovernorOutput(void)
 {
     return gov.throttleOutput;
@@ -430,6 +444,14 @@ static void govGetInputThrottle(void)
 {
     gov.throttleInput = getThrottle();
     gov.throttleInputOff = isThrottleOff();
+
+    // This startup-only interlock is never re-entered during flight: normal
+    // throttle-off, autorotation and bailout detection remain unchanged.
+    if (isDshotArmingHoldActive()) {
+        gov.throttleInput = 0.0f;
+        gov.throttleInputOff = true;
+        return;
+    }
 
     switch (gov.throttleType)
     {
@@ -1453,7 +1475,7 @@ void governorUpdate(void)
             break;
 
         default:
-            gov.throttleOutput = getThrottle();
+            gov.throttleOutput = isDshotArmingHoldActive() ? 0.0f : getThrottle();
             break;
     }
 }

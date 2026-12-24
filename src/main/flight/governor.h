@@ -55,6 +55,7 @@ void setGovernorEnabled(bool enabled);
 int getGovernorState(void);
 
 float getGovernorOutput(void);
+bool governorCanArmAtDshotHold(float deadband);
 
 void getGovernorLogData(govLogData_t *data);
 

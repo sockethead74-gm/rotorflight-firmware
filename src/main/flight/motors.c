@@ -288,8 +288,9 @@ static float getSensorRPMf(uint8_t motor)
 void motorUpdate(timeUs_t currentTimeUs)
 {
     if (ARMING_FLAG(ARMED)) {
+        const bool holdMotorStop = isDshotArmingHoldActive();
         for (int i = 0; i < motorCount; i++)
-            motorOutput[i] = constrainf(mixerGetMotorOutput(i), -1, 1);
+            motorOutput[i] = holdMotorStop ? 0.0f : constrainf(mixerGetMotorOutput(i), -1, 1);
     }
     else {
         if (motorOverrideTimeout) {
