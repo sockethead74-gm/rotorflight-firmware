@@ -152,10 +152,6 @@ static int armingEnabledWiggle = WIGGLE_NOT_DONE;
 
 static timeMs_t armingErrorWiggleTime = 0;
 
-// Only set on an arm that uses the expanded DShot throttle-hold range.
-static float dshotArmingHoldThreshold;
-static bool dshotArmingHoldNeedsLow;
-
 static bool isCalibrating(void)
 {
     return (sensors(SENSOR_GYRO) && !gyroIsCalibrationComplete())
@@ -262,30 +258,6 @@ static bool canArmAtDshotHold(void)
 #else
     return false;
 #endif
-}
-
-// Latch the motor stop until a valid receiver command deliberately leaves the
-// deadband. Once released, it stays released until the next arm/disarm cycle.
-bool isDshotArmingHoldActive(void)
-{
-    if (dshotArmingHoldThreshold > 0.0f && ARMING_FLAG(ARMED)) {
-        if (!rxIsReceivingSignal() || !rxAreFlightChannelsValid() ||
-            failsafeIsActive() || IS_RC_MODE_ACTIVE(BOXFAILSAFE) ||
-            IS_RC_MODE_ACTIVE(BOXGOVBYPASS)) {
-            // Require a fresh low command after any interrupted RX/hold.
-            dshotArmingHoldNeedsLow = true;
-            return true;
-        }
-        if (getThrottleInput() <= dshotArmingHoldThreshold) {
-            dshotArmingHoldNeedsLow = false;
-            return true;
-        }
-        if (dshotArmingHoldNeedsLow || !(getThrottleInput() > dshotArmingHoldThreshold)) {
-            return true;
-        }
-        dshotArmingHoldThreshold = 0.0f;
-    }
-    return false;
 }
 
 void updateArmingStatus(void)
@@ -492,8 +464,6 @@ void disarm(flightLogDisarmReason_e reason)
     if (ARMING_FLAG(ARMED)) {
         ENABLE_ARMING_FLAG(WAS_EVER_ARMED);
         DISABLE_ARMING_FLAG(ARMED);
-        dshotArmingHoldThreshold = 0.0f;
-        dshotArmingHoldNeedsLow = false;
         lastDisarmTimeUs = micros();
 
         armingDelayed = ARMING_NOT_DELAYED;
@@ -572,8 +542,6 @@ void tryArm(void)
             setArmingDisabled(ARMING_DISABLED_THROTTLE);
             return;
         }
-        dshotArmingHoldThreshold = isThrottleOff() ? 0.0f : getDshotArmingDeadband();
-        dshotArmingHoldNeedsLow = false;
         ENABLE_ARMING_FLAG(ARMED);
 
         armingDelayed = ARMING_NOT_DELAYED;

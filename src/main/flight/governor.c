@@ -34,7 +34,6 @@
 #include "drivers/time.h"
 
 #include "fc/runtime_config.h"
-#include "fc/core.h"
 #include "fc/rc_controls.h"
 #include "fc/rc.h"
 
@@ -444,14 +443,6 @@ static void govGetInputThrottle(void)
 {
     gov.throttleInput = getThrottle();
     gov.throttleInputOff = isThrottleOff();
-
-    // This startup-only interlock is never re-entered during flight: normal
-    // throttle-off, autorotation and bailout detection remain unchanged.
-    if (isDshotArmingHoldActive()) {
-        gov.throttleInput = 0.0f;
-        gov.throttleInputOff = true;
-        return;
-    }
 
     switch (gov.throttleType)
     {
@@ -1475,7 +1466,7 @@ void governorUpdate(void)
             break;
 
         default:
-            gov.throttleOutput = isDshotArmingHoldActive() ? 0.0f : getThrottle();
+            gov.throttleOutput = getThrottle();
             break;
     }
 }
