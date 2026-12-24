@@ -1737,6 +1737,16 @@ const clivalue_t valueTable[] = {
     { "model_set_name",       VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = MODEL_SET_NAME, PG_PILOT_CONFIG, offsetof(pilotConfig_t, modelFlags) },
     { "model_tell_capacity",  VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = MODEL_TELL_CAPACITY, PG_PILOT_CONFIG, offsetof(pilotConfig_t, modelFlags) },
 
+// Experimental vertical shadow (no actuator authority)
+    { "vert_shadow_pitch_scale", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 3000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, pitch_scale) },
+    { "vert_shadow_min_rpm", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 10000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, min_rpm) },
+    { "vert_shadow_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, kp) },
+    { "vert_shadow_ki", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, ki) },
+    { "vert_shadow_kd", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, kd) },
+    { "vert_shadow_altitude_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 500 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, altitude_kp) },
+    { "vert_shadow_max_v", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 500 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, max_v) },
+    { "vert_shadow_aux", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, MAX_AUX_CHANNEL_COUNT }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, aux) },
+
 // PG_POSITION
     { "position_alt_source",       VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_POSITION_ALT_SOURCE }, PG_POSITION, offsetof(positionConfig_t, alt_source) },
     { "position_baro_alt_lpf",     VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 250 }, PG_POSITION, offsetof(positionConfig_t, baro_alt_lpf) },

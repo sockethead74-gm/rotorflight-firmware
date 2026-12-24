@@ -38,3 +38,15 @@ typedef struct positionConfig_s {
 
 PG_DECLARE(positionConfig_t, positionConfig);
 
+
+// Separate experimental PG; stock position settings and layout stay unchanged.
+typedef struct verticalShadowConfig_s {
+    uint16_t pitch_scale; // centidegrees per 1000 units of RF collective setpoint; 0 disables
+    uint16_t min_rpm;     // user-verified minimum operating headspeed; 0 disables
+    uint16_t kp, ki, kd;  // hundredths of physical-unit gains
+    uint16_t altitude_kp; // hundredths of 1/s
+    uint16_t max_v;       // cm/s
+    uint8_t aux;          // 1-indexed AUX channel, 0 disables
+} verticalShadowConfig_t;
+
+PG_DECLARE(verticalShadowConfig_t, verticalShadowConfig);

@@ -36,3 +36,15 @@ PG_RESET_TEMPLATE(positionConfig_t, positionConfig,
     .gps_min_sats = 12,
     .vario_lpf = 50,
 );
+
+PG_REGISTER_WITH_RESET_TEMPLATE(verticalShadowConfig_t, verticalShadowConfig, PG_VERTICAL_SHADOW, 0);
+PG_RESET_TEMPLATE(verticalShadowConfig_t, verticalShadowConfig,
+    .pitch_scale = 0,
+    .min_rpm = 0,
+    .kp = 150,
+    .ki = 50,
+    .kd = 0,
+    .altitude_kp = 100,
+    .max_v = 50,
+    .aux = 0,
+);

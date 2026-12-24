@@ -76,6 +76,14 @@ static FAST_DATA altState_t alt;
 #include "drivers/time.h"
 #include "sensors/acceleration.h"
 #include "flight/vertical_estimator.h"
+#include "flight/vertical_shadow_controller.h"
+#include "flight/setpoint.h"
+#include "flight/motors.h"
+#include "flight/governor.h"
+#include "flight/rescue.h"
+#include "flight/failsafe.h"
+#include "common/axis.h"
+#include "rx/rx.h"
 
 // Independent shadow estimator. No write to alt, setpoint, rescue or mixer.
 #define VERTICAL_SHADOW_PERIOD_US 10000U
@@ -101,9 +109,78 @@ static struct {
     uint16_t accCount;
 } vShadow;
 
+static vsController_t vController;
+static timeUs_t vControllerLast;
+static bool verticalControllerDebug(void)
+{
+    return debugMode == DEBUG_VERTICAL_CTRL || debugMode == DEBUG_VERTICAL_PID;
+}
+
 static int32_t verticalDebugValue(float v)
 {
     return isfinite(v) ? lrintf(constrainf(v * 100.0f, -100000000.0f, 100000000.0f)) : 0;
+}
+
+// Read-only simulation. Neither the result nor the learned collective is passed
+// to the setpoint, PID, mixer, servo, governor, or rescue paths.
+static void verticalControllerLog(int estimatorFlags)
+{
+    const verticalShadowConfig_t *cfg = verticalShadowConfig();
+    const timeUs_t now = micros();
+    const float dt = (uint32_t)(now - vControllerLast) * 1e-6f;
+    vControllerLast = now;
+    const unsigned chan = CONTROL_CHANNEL_COUNT + cfg->aux - 1U;
+    const bool rxOk = rxIsReceivingSignal() && !failsafeIsActive() &&
+        !FLIGHT_MODE(FAILSAFE_MODE);
+    const bool switchValid = cfg->aux > 0 && cfg->aux <= MAX_AUX_CHANNEL_COUNT &&
+        chan < rxRuntimeState.channelCount && rxOk && isfinite(rcInput[chan]);
+    const bool requested = switchValid && rcInput[chan] >= 1750.0f;
+    const float tilt = rMat[2][2];
+    const bool pitchConfigured = cfg->pitch_scale > 0 && cfg->min_rpm > 0;
+    const bool powered = ARMING_FLAG(ARMED) && isAirborne() && isSpooledUp() &&
+        getGovernorState() == GOV_STATE_ACTIVE && getHeadSpeedf() >= cfg->min_rpm;
+    const bool noRescue = getRescueState() == RESCUE_STATE_OFF &&
+        !FLIGHT_MODE(RESCUE_MODE) && !FLIGHT_MODE(GPS_RESCUE_MODE);
+    const bool healthy = (estimatorFlags & VERT_VALID) != 0 && !(estimatorFlags & VERT_RESET);
+    const vsConfig_t c = {cfg->kp * .01f, cfg->ki * .01f, cfg->kd * .01f,
+        cfg->altitude_kp * .01f, cfg->max_v * .01f, 2.0f};
+    const vsInput_t in = {
+        .requested = requested, .switchValid = switchValid,
+        .eligible = healthy && pitchConfigured && powered && noRescue && isfinite(tilt),
+        .attitudeAllowed = tilt >= 0.70710678f, // cos(45 deg)
+        .learnEligible = tilt >= 0.96592583f, // cos(15 deg)
+        .dt = dt, .z = vShadow.estimator.z, .v = vShadow.estimator.v,
+        .a = vShadow.lastAccel - vShadow.estimator.bias,
+        .manualPitch = getSetpoint(FD_COLL) * (cfg->pitch_scale * 0.00001f),
+    };
+    vsControllerStep(&vController, &c, &in);
+
+    // Mode 0=off 1=braking 2=hold 3=lockout; other bits are independent flags.
+    const int status = vController.mode | (vController.hoverValid ? 4 : 0) |
+        (vController.learning ? 8 : 0) | (vController.limited ? 16 : 0) |
+        (healthy ? 32 : 0) | (in.attitudeAllowed ? 64 : 0) |
+        (requested ? 128 : 0) | (powered ? 256 : 0) |
+        (pitchConfigured ? 512 : 0) | (switchValid ? 1024 : 0) |
+        (noRescue ? 2048 : 0);
+    if (debugMode == DEBUG_VERTICAL_CTRL) {
+        DEBUG_SET(DEBUG_VERTICAL_CTRL, 0, verticalDebugValue(in.z));
+        DEBUG_SET(DEBUG_VERTICAL_CTRL, 1, verticalDebugValue(in.v));
+        DEBUG_SET(DEBUG_VERTICAL_CTRL, 2, verticalDebugValue(vController.filteredAccel));
+        DEBUG_SET(DEBUG_VERTICAL_CTRL, 3, verticalDebugValue(vController.targetZ));
+        DEBUG_SET(DEBUG_VERTICAL_CTRL, 4, verticalDebugValue(vController.targetV));
+        DEBUG_SET(DEBUG_VERTICAL_CTRL, 5, verticalDebugValue(vController.hover));
+        DEBUG_SET(DEBUG_VERTICAL_CTRL, 6, verticalDebugValue(vController.command));
+        DEBUG_SET(DEBUG_VERTICAL_CTRL, 7, status);
+    } else {
+        DEBUG_SET(DEBUG_VERTICAL_PID, 0, verticalDebugValue(vController.p));
+        DEBUG_SET(DEBUG_VERTICAL_PID, 1, verticalDebugValue(vController.i));
+        DEBUG_SET(DEBUG_VERTICAL_PID, 2, verticalDebugValue(vController.d));
+        DEBUG_SET(DEBUG_VERTICAL_PID, 3, verticalDebugValue(vController.correction));
+        DEBUG_SET(DEBUG_VERTICAL_PID, 4, verticalDebugValue(vController.command));
+        DEBUG_SET(DEBUG_VERTICAL_PID, 5, verticalDebugValue(in.manualPitch));
+        DEBUG_SET(DEBUG_VERTICAL_PID, 6, verticalDebugValue(vController.filteredAccel));
+        DEBUG_SET(DEBUG_VERTICAL_PID, 7, status);
+    }
 }
 
 static void verticalShadowLog(float baroRelative, uint32_t baroAgeUs, int flags)
@@ -116,11 +193,16 @@ static void verticalShadowLog(float baroRelative, uint32_t baroAgeUs, int flags)
     DEBUG_SET(DEBUG_VERTICAL_EST, 5, verticalDebugValue(vShadow.innovation));
     DEBUG_SET(DEBUG_VERTICAL_EST, 6, (int32_t)(baroAgeUs / 1000U));
     DEBUG_SET(DEBUG_VERTICAL_EST, 7, flags);
+    if (verticalControllerDebug()) verticalControllerLog(flags);
 }
 
 static void verticalShadowUpdate(void)
 {
-    if (debugMode != DEBUG_VERTICAL_EST) {
+    if (!verticalControllerDebug() && vControllerLast != 0) {
+        vController = (vsController_t){0};
+        vControllerLast = 0;
+    }
+    if (debugMode != DEBUG_VERTICAL_EST && !verticalControllerDebug()) {
         vShadow.active = false;
         return;
     }
