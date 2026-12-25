@@ -7,7 +7,7 @@ from intelhex import IntelHex
 import struct
 import re
 
-VERSION = "4.6.0-poshold-v0.4"
+VERSION = "4.6.0-poshold-v0.4-dshot"
 source = Path(f"obj/rotorflight_{VERSION}_STM32F7X2.hex")
 target = Path(f"obj/rotorflight_{VERSION}_NEXUS_X.hex")
 board_config = Path(__file__).with_name("RDMS-NEXUS_X.config")

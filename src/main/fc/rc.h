@@ -59,6 +59,7 @@ void updateRcCommands(void);
 float getRcDeflection(int axis);
 
 float getThrottle(void);
+float getThrottleInput(void);
 
 static inline float getThrottleCommand(void) { return getThrottle() * 1000; }
 static inline uint8_t getThrottlePercent(void) { return lrintf(getThrottle() * 100); }

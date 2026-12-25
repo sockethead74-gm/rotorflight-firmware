@@ -1,8 +1,8 @@
 # Horizontal shadow v0.4 – diagnostic acquisition
 Base: gps-poshold v0.3d, e20415e05a21417b4e53bd9bda32f42ac2d1727f.
-No modifications to PID, mixers, throttle, servo commands, existing shadow
-estimator/controller or activation rules. No active position-hold capability.
-No vertical-shadow or DShot branch changes were merged.
+No modifications to the GPS/IMU shadow estimator/controller, activation rules,
+PID or mixer. No active position-hold capability. The separate DShot/arming
+changes are integrated as described below; vertical-shadow is not merged.
 
 ## Changes
 - GPS parameter group extends by one byte at the end; version remains 0.
@@ -60,3 +60,24 @@ sensor communications and logs before any consideration of flight.
 Local commands: bash tools/poshold-v04/run-host-tests.sh .
 CI additionally builds the ARM target and reports flash/RAM usage before
 embedding the defaults. No assumed geographic declination or latency is set.
+
+
+## Combined DShot/arming variant
+Integrates the eleven source-file changes from dshot-deadband commit
+cbac687933c4d814366cfd9807f456c45fdec96b into horizontal shadow v0.4, retaining
+the existing GPS-rate setting and horizontal-branch governor torque-assist fix.
+The DShot workflow is intentionally not merged. Existing GPS tests and new
+host tests exercise the real arming helper, governor guard, and production
+DShot throttle mapping. The ARM build separately compiles the whole driver.
+
+- dshot_throttle_deadband: 0–200 (tenths of a percent), default 0;
+  main non-reversing DShot motor only.
+- arming_throttle_threshold: 0–100 (tenths of a percent), default 0;
+  independent of the DShot setting. The source branch's guarded exception
+  is unchanged, including receiver validity, failsafe, governor compatibility,
+  motor override and stopped-output/RPM checks and the arm-transition recheck.
+- No threshold or deadband automatically enabled. These are not safety
+  guarantees about actual ESC motor start or rotor movement. The combined
+  firmware needs drive-disabled bench verification using the correct board,
+  saved settings and a known-good rollback image; no hardware validation
+  or flight test is implied by a successful host/ARM build.

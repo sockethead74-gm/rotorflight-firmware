@@ -1,9 +1,9 @@
-name: Rotorflight Horizontal Shadow v0.4
+name: Rotorflight Horizontal Shadow v0.4 + DShot
 
 on:
   push:
     branches:
-      - gps-poshold-v0.4
+      - gps-poshold-v0.4-dshot
   workflow_dispatch:
 
 permissions:
@@ -20,7 +20,7 @@ jobs:
       - name: Install ARM tools
         run: make arm_sdk_install
       - name: Compile shadow-only firmware
-        run: make STM32F7X2 OPTIONS="USE_IMU_SHADOW USE_POSHOLD_SHADOW" FC_VER_SUFFIX="poshold-v0.4" FLASH_CONFIG_ERASE=yes
+        run: make STM32F7X2 OPTIONS="USE_IMU_SHADOW USE_POSHOLD_SHADOW" FC_VER_SUFFIX="poshold-v0.4-dshot" FLASH_CONFIG_ERASE=yes
       - name: Embed and validate Nexus-X board defaults
         run: |
           python3 -m pip install intelhex==2.3.0
@@ -28,6 +28,6 @@ jobs:
       - name: Upload bench firmware
         uses: actions/upload-artifact@v4
         with:
-          name: rotorflight-poshold-v0.4-nexus-x
-          path: obj/rotorflight_4.6.0-poshold-v0.4_NEXUS_X.hex
+          name: rotorflight-poshold-v0.4-dshot-nexus-x
+          path: obj/rotorflight_4.6.0-poshold-v0.4-dshot_NEXUS_X.hex
           if-no-files-found: error

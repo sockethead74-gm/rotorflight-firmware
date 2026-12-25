@@ -26,6 +26,25 @@ fusion=(src/main/flight/poshold_fusion.c src/main/flight/poshold_shadow_controll
 "$cc" "${flags[@]}" -O2 -ffast-math -fsanitize=undefined -fno-sanitize-recover=all \
     "$tests/test_gps_log.c" -Wl,--gc-sections -lm -lpthread -o "$temp/test-gps-log"
 "$temp/test-gps-log"
+"$cc" "${flags[@]}" -O2 -ffast-math -fsanitize=undefined -fno-sanitize-recover=all \
+    "$tests/test_arming.c" src/main/pg/arming.c src/main/pg/motor.c -Wl,--gc-sections -lm -lpthread -o "$temp/test-arming"
+"$temp/test-arming"
+"$cc" "${flags[@]}" -O2 -ffast-math -fsanitize=undefined -fno-sanitize-recover=all \
+    "$tests/test_governor_arming.c" -Wl,--gc-sections -lm -lpthread -o "$temp/test-governor"
+"$temp/test-governor"
+# Isolate the exact production mapping for the host; the STM32 target build
+# compiles the whole DShot driver, including DMA and telemetry.
+python3 - "$temp/dshot_conversion_under_test.inc" <<'PYTEST'
+from pathlib import Path
+import sys
+s = Path("src/main/drivers/dshot.c").read_text()
+start = s.index("uint16_t dshotConvertToInternal(")
+end = s.index("\nFAST_CODE uint16_t prepareDshotPacket(", start)
+Path(sys.argv[1]).write_text(s[start:end])
+PYTEST
+"$cc" "${flags[@]}" -O2 -ffast-math -fsanitize=undefined -fno-sanitize-recover=all \
+    "$tests/test_dshot_conversion.c" src/main/pg/motor.c -Wl,--gc-sections -lm -lpthread -o "$temp/test-dshot"
+"$temp/test-dshot"
 for file in fc/tasks fc/rc_modes msp/msp_box io/piniobox build/debug blackbox/blackbox flight/leveling flight/imu flight/poshold_fusion flight/poshold_shadow_controller flight/poshold_shadow_filter flight/poshold_shadow_rf io/gps pg/gps cli/settings; do
     "$cc" "${flags[@]}" -Os -flto -ffast-math -c "src/main/$file.c" -o "$temp/${file##*/}.o"
     echo "PASS enabled source compile: $file.c"
