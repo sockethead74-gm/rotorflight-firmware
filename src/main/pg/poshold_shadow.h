@@ -6,5 +6,7 @@ typedef struct {
     uint16_t gps_delay_ms;
     uint16_t gps_velocity_noise_cms;
     int16_t declination_cdeg;
+    // Append only: pgLoad resets to defaults then copies the old prefix.
+    uint8_t position_p, position_i, position_d, position_a, max_angle;
 } posholdShadowConfig_t;
 PG_DECLARE(posholdShadowConfig_t, posholdShadowConfig);

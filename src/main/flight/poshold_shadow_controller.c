@@ -17,6 +17,21 @@ static float clamp(float x, float limit) { return fmaxf(-limit, fminf(limit, x))
 static bool pair(const float x[2]) { return imuShadowFinite(x[0]) && imuShadowFinite(x[1]); }
 void sh_reset(sh_state *s) { memset(s, 0, sizeof(*s)); }
 
+// Betaflight gain scaling; calculate once, outside the estimator reset state.
+bool sh_make_gains(const sh_tuning_t *t,sh_gains_t *g)
+{
+    if (t->p>200 || t->i>200 || t->d>200 || t->a>200 || t->maxAngle<5 || t->maxAngle>50)
+        return false;
+    *g=(sh_gains_t){
+        .kp=t->p*.004f, .ki=t->i*.00017f, .kd=t->d*.01f,
+        .ka=t->a*.0015f, .maxAngle=t->maxAngle
+    };
+    // Preserve the upstream default drag coefficient (50), bounded to
+    // half of D like Betaflight, including when D is zero.
+    g->drag=fminf(50*.0002f,.5f*g->kd);
+    return true;
+}
+
 // Betaflight gpsAccuracyR: accuracy-scaled, bounded measurement noise.
 float sh_gps_accuracy_r(uint32_t accuracyMm,float accuracyDenom,float baseR,float maxR)
 {
@@ -67,7 +82,7 @@ bool sh_step(sh_state *s,uint32_t tick,const float a[2],bool imuValid,const sh_g
     if (!healthy(s)) { sh_reset(s); return false; }
     return true;
 }
-sh_output sh_control(sh_state *s,bool requested,bool headingValid,float heading)
+sh_output sh_control(sh_state *s,bool requested,bool headingValid,float heading,const sh_gains_t *g)
 {
     sh_output o={0};
     if (!requested || !headingValid || !imuShadowFinite(heading) || !s->started) {
@@ -95,18 +110,18 @@ sh_output sh_control(sh_state *s,bool requested,bool headingValid,float heading)
     }
     // Betaflight positionControl, settled hold / brake subset, zero
     // target velocity (no F term). Retain RF vector saturation and
-    // integration freeze at the provisional 15-degree tilt limit.
+    // integration freeze at the configured shadow tilt limit.
     float q[2],next[2];
     for (int j=0;j<2;j++) {
         const float e=clamp(s->target[j]-s->k[j].x[0],2000);
         next[j]=freeze?s->integral[j]:clamp(s->integral[j]+e*.01f,2000);
-        q[j]=e*.12f+next[j]*.0051f-v[j]*.3f*(1+fabsf(v[j])*.0005f)+v[j]*.01f-s->k[j].x[2]*.045f;
+        q[j]=e*g->kp+next[j]*g->ki-v[j]*g->kd*(1+fabsf(v[j])*.0005f)+v[j]*g->drag-s->k[j].x[2]*g->ka;
     }
     if (!pair(q)) { sh_reset(s); return o; }
     float mag=hypotf(q[0],q[1]);
     if (!imuShadowFinite(mag)) { sh_reset(s); return o; }
-    if (mag<=15) memcpy(s->integral,next,sizeof(next));
-    else { q[0]*=15/mag; q[1]*=15/mag; }
+    if (mag<=g->maxAngle) memcpy(s->integral,next,sizeof(next));
+    else { q[0]*=g->maxAngle/mag; q[1]*=g->maxAngle/mag; }
     float psi=heading*.01745329252f;
     o.north=q[0]; o.east=q[1];
     o.pitch=q[0]*cosf(psi)+q[1]*sinf(psi);

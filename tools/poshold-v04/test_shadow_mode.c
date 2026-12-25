@@ -57,8 +57,9 @@ bool gpsGetNativePvt(gpsNativePvt_t *out)
 {
     *out=scriptedGps; return gpsValid;
 }
-posholdShadowConfig_t posholdShadowConfig_System;
-static const ps_config_t config={.referenceConfirmed=true,.declinationEastDeg=0.0f,.gpsDelayUs=100000U,.gpsVelocityNoiseCms=45};
+extern const posholdShadowConfig_t pgResetTemplate_posholdShadowConfig;
+static const ps_config_t config={.referenceConfirmed=true,.declinationEastDeg=0.0f,.gpsDelayUs=100000U,.gpsVelocityNoiseCms=45,
+    .tuning={.p=30,.i=30,.d=30,.a=30,.maxAngle=15}};
 static void closeTo(float a,float b,float tol)
 {
     if (!imuShadowFinite(a)||fabsf(a-b)>tol) {
@@ -582,7 +583,8 @@ static void testProvisionalAndDelay(void)
     // Exercise 0 and 300ms latency, receipt jitter and uint32 clock wrap.
     for (unsigned pass=0;pass<2;pass++) {
         posholdShadowConfig_System=(posholdShadowConfig_t){
-            .enabled=1,.gps_delay_ms=pass?300:0,.gps_velocity_noise_cms=5,.declination_cdeg=0};
+            .enabled=1,.gps_delay_ms=pass?300:0,.gps_velocity_noise_cms=5,.declination_cdeg=0,
+            .position_p=30,.position_i=30,.position_d=30,.position_a=30,.max_angle=25};
         posholdShadowInit();
         uint32_t t=UINT32_MAX-600000U;
         uint32_t seq=1;
@@ -655,30 +657,111 @@ static void testBetaflightGpsHold(void)
 static void testBraking(void)
 {
     sh_state s; sh_reset(&s); s.started=true;
+    sh_gains_t gains; assert(sh_make_gains(&config.tuning,&gains));
     s.k[0].x[0]=100; s.k[0].x[1]=100;
-    assert(!sh_control(&s,true,true,0).valid && s.braking);
+    assert(!sh_control(&s,true,true,0,&gains).valid && s.braking);
     s.k[0].x[0]=130;
-    sh_output o=sh_control(&s,true,true,0);
+    sh_output o=sh_control(&s,true,true,0,&gains);
     assert(o.valid && o.north<0 && s.braking && s.target[0]==130 && s.integral[0]==0);
     s.k[0].x[0]=150; s.k[0].x[1]=5;
-    assert(sh_control(&s,true,true,0).valid && !s.braking && s.target[0]==150);
+    assert(sh_control(&s,true,true,0,&gains).valid && !s.braking && s.target[0]==150);
     s.k[0].x[0]=200;s.k[0].x[1]=0;
-    assert(sh_control(&s,true,true,0).north<0 && s.target[0]==150);
-    (void)sh_control(&s,false,false,0);
+    assert(sh_control(&s,true,true,0,&gains).north<0 && s.target[0]==150);
+    (void)sh_control(&s,false,false,0,&gains);
     s.k[0].x[1]=100;
-    (void)sh_control(&s,true,true,0);
+    (void)sh_control(&s,true,true,0,&gains);
     s.k[0].x[1]=-20;
-    assert(sh_control(&s,true,true,0).valid && !s.braking);
-    (void)sh_control(&s,false,false,0);
+    assert(sh_control(&s,true,true,0,&gains).valid && !s.braking);
+    (void)sh_control(&s,false,false,0,&gains);
     s.k[0].x[1]=100;
-    (void)sh_control(&s,true,true,0);
+    (void)sh_control(&s,true,true,0,&gains);
     for (unsigned i=0;i<119;i++) {
-        assert(sh_control(&s,true,true,0).valid && s.braking);
+        assert(sh_control(&s,true,true,0,&gains).valid && s.braking);
     }
-    assert(sh_control(&s,true,true,0).valid && !s.braking);
-    (void)sh_control(&s,false,false,0);assert(!s.engaged && !s.braking);
+    assert(sh_control(&s,true,true,0,&gains).valid && !s.braking);
+    (void)sh_control(&s,false,false,0,&gains);assert(!s.engaged && !s.braking);
     puts("PASS Betaflight braking: frozen I, moving anchor, stop/reversal/1.2s timeout, settled hold and switch release");
 }
+static void testTuning(void)
+{
+    // Version-0 PG prefix is 8 bytes. pgLoad copies that prefix over
+    // defaults, preserving old settings without overwriting new defaults.
+    _Static_assert(offsetof(posholdShadowConfig_t,position_p)==8,"legacy PG layout changed");
+    const posholdShadowConfig_t legacy={.enabled=1,.gps_delay_ms=123,
+        .gps_velocity_noise_cms=17,.declination_cdeg=-345};
+    posholdShadowConfig_t cfg=pgResetTemplate_posholdShadowConfig;
+    memcpy(&cfg,&legacy,offsetof(posholdShadowConfig_t,position_p));
+    assert(cfg.enabled==1 && cfg.gps_delay_ms==123 && cfg.gps_velocity_noise_cms==17 &&
+        cfg.declination_cdeg==-345 && cfg.position_p==30 && cfg.position_i==30 &&
+        cfg.position_d==30 && cfg.position_a==30 && cfg.max_angle==25);
+    sh_tuning_t t={.p=30,.i=30,.d=30,.a=30,.maxAngle=25};
+    sh_gains_t g;
+    assert(sh_make_gains(&t,&g));
+    closeTo(g.kp,.12f,.000001f);closeTo(g.ki,.0051f,.000001f);
+    closeTo(g.kd,.3f,.000001f);closeTo(g.ka,.045f,.000001f);
+    closeTo(g.drag,.01f,.000001f);closeTo(g.maxAngle,25,.000001f);
+    sh_state s;sh_reset(&s);s.started=s.engaged=true;
+    s.target[0]=100;s.target[1]=100;
+    sh_output o=sh_control(&s,true,true,0,&g);
+    closeTo(o.north,12.0051f,.0001f);closeTo(o.east,12.0051f,.0001f);
+    t.maxAngle=15;assert(sh_make_gains(&t,&g));
+    o=sh_control(&s,true,true,90,&g);
+    closeTo(hypotf(o.pitch,o.roll),15,.0001f);
+    // Each slider independently controls its corresponding term.
+    t=(sh_tuning_t){.p=15,.maxAngle=25};assert(sh_make_gains(&t,&g));
+    sh_reset(&s);s.started=s.engaged=true;s.target[0]=100;
+    closeTo(sh_control(&s,true,true,0,&g).north,6,.0001f);
+    t=(sh_tuning_t){.i=30,.maxAngle=25};assert(sh_make_gains(&t,&g));
+    s.integral[0]=99;
+    closeTo(sh_control(&s,true,true,0,&g).north,.51f,.0001f);
+    t=(sh_tuning_t){.d=15,.maxAngle=25};assert(sh_make_gains(&t,&g));
+    s.k[0].x[1]=100;
+    closeTo(sh_control(&s,true,true,0,&g).north,-14.75f,.0001f);
+    t=(sh_tuning_t){.a=15,.maxAngle=25};assert(sh_make_gains(&t,&g));
+    s.k[0].x[2]=100;
+    closeTo(sh_control(&s,true,true,0,&g).north,-2.25f,.0001f);
+    t=(sh_tuning_t){.d=1,.maxAngle=25};assert(sh_make_gains(&t,&g));
+    closeTo(g.drag,.005f,.000001f);
+    t.d=0;assert(sh_make_gains(&t,&g));closeTo(g.drag,0,0);
+    o=sh_control(&s,true,true,0,&g);assert(o.valid&&o.north==0&&o.east==0);
+    t.maxAngle=0;assert(!sh_make_gains(&t,&g));t.maxAngle=51;assert(!sh_make_gains(&t,&g));
+    t.maxAngle=25;t.p=201;assert(!sh_make_gains(&t,&g));
+    ps_config_t bad=config;bad.tuning.maxAngle=0;ps_fusion_t f;
+    assert(!ps_configure(&f,&bad));
+    puts("PASS append-only PG defaults, independent configurable P/I/D/A, zero and bounded drag, angle clamp and invalid settings");
+}
+
+static void testTuningAdapter(void)
+{
+    // Actual PG -> posholdShadowInit -> estimator -> controller, including
+    // navigation auto-recovery; zero gains must not be treated as defaults.
+    for (unsigned pass=0;pass<2;pass++) {
+        posholdShadowConfig_System=pgResetTemplate_posholdShadowConfig;
+        posholdShadowConfig_System.position_p=0;
+        posholdShadowConfig_System.position_i=0;
+        posholdShadowConfig_System.position_d=pass?30:0;
+        posholdShadowConfig_System.position_a=0;
+        posholdShadowConfig_System.max_angle=7;
+        posholdShadowInit();
+        gateTime=1000000;gateSeq=1;
+        imuValid=gpsValid=rxHealthy=rxChannels=true;failsafeActive=false;
+        flightModeFlags=0;armingFlags=0;setSwitch(false);
+        scriptedGps=fix(gateTime,1,1000);scriptedGps.velN=1000;
+        scriptedImu=sample(gateTime,gateSeq,0,0,0);posholdShadowCapture(gateTime);
+        for (unsigned k=0;k<120;k++) {
+            if (k==30) setSwitch(true);
+            if (k==40) gpsValid=false;
+            if (k==41) gpsValid=true;
+            gateCapture(5);scriptedGps.velN=1000;posholdShadowUpdate(gateTime);
+        }
+        ps_diag_t d;
+        assert(posholdShadowGetDiagnostics(gateTime,&d)&&d.hypothetical.valid&&!d.correction.valid);
+        assert(d.resets>=1 && d.velocity[0]>50);
+        closeTo(hypotf(d.hypothetical.north,d.hypothetical.east),pass?7:0,.001f);
+    }
+    puts("PASS actual PG settings reach shadow control and persist through estimator auto-recovery");
+}
+
 int main(void)
 {
     pidProfile_t profile={0};profile.angle.level_limit=50;profile.angle.level_strength=50;
@@ -686,7 +769,7 @@ int main(void)
     rates.levelExpo[0]=rates.levelExpo[1]=30;
     accelerometerConfig_System.accelerometerTrims.values.roll=10;
     accelerometerConfig_System.accelerometerTrims.values.pitch=-20;
-    testLowG();testBetaflightGpsHold();testBraking();testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
+    testTuning();testTuningAdapter();testLowG();testBetaflightGpsHold();testBraking();testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
     for (unsigned axis=0;axis<2;axis++) for (unsigned cardinal=0;cardinal<4;cardinal++) testDirection(axis,cardinal);
     testTimeouts();testHypotheticalController();testShadowSchedulerCatchUp();testProvisionalAndDelay();
     printf("PASS all fusion regressions; fusion state %zu bytes without replay history\n",sizeof(ps_fusion_t));

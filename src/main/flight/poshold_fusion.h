@@ -26,6 +26,7 @@ typedef struct {
     uint16_t gpsVelocityNoiseCms; // legacy config compatibility; BF adaptive R is used
     bool provisionalDiagnostics; // unconfirmed reference: no certified corrections
     bool provisionalControllerLog; // explicitly allow hypothetical log-only controller
+    sh_tuning_t tuning; // CLI gain units, degrees
 } ps_config_t;
 typedef struct {
     uint32_t endUs,tick;
@@ -49,6 +50,7 @@ typedef struct {
 typedef struct {
     ps_config_t config;
     sh_state estimator;
+    sh_gains_t gains; // survives estimator resets
     ps_diag_t diag;
     bool configured, haveImu, imuFault, haveGpsSequence, haveClock, haveOrigin, pending;
     uint32_t lastImuUs,lastImuSequence,nextBinUs,nextTick,coveredUs;

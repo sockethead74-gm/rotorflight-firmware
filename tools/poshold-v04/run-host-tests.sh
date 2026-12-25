@@ -17,7 +17,7 @@ flags=(-DUSE_IMU_SHADOW -DUSE_POSHOLD_SHADOW -I"$temp" -I./src/main -I./src/main
     -DTARGET_FLASH_SIZE=2048 -DHSE_VALUE=8000000 -D_GNU_SOURCE '-D__unused=__attribute__((unused))' -DUSE_STDPERIPH_DRIVER -DSITL -DSIMULATOR_BUILD)
 fusion=(src/main/flight/poshold_fusion.c src/main/flight/poshold_shadow_controller.c src/main/flight/poshold_shadow_filter.c src/main/flight/poshold_shadow_rf.c)
 "$cc" "${flags[@]}" -O2 -flto -ffast-math -fsanitize=undefined -fno-sanitize-recover=all \
-    "$tests/test_shadow_mode.c" "${fusion[@]}" src/main/flight/leveling.c \
+    "$tests/test_shadow_mode.c" "${fusion[@]}" src/main/flight/leveling.c src/main/pg/poshold_shadow.c \
     src/main/fc/rc_modes.c src/main/common/bitarray.c src/main/msp/msp_box.c src/main/io/piniobox.c src/main/build/debug.c -Wl,--gc-sections -lm -lpthread -o "$temp/test"
 "$temp/test"
 "$cc" "${flags[@]}" -O2 -ffast-math -fsanitize=undefined -fno-sanitize-recover=all \

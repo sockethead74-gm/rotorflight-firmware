@@ -25,7 +25,8 @@ bool ps_configure(ps_fusion_t *f, const ps_config_t *config)
     f->config=c;
     if ((!c.referenceConfirmed && !c.provisionalDiagnostics) || !imuShadowFinite(c.declinationEastDeg) ||
         c.gpsVelocityNoiseCms<1U || c.gpsVelocityNoiseCms>100U ||
-        fabsf(c.declinationEastDeg)>180.0f || c.gpsDelayUs>300000U) {
+        fabsf(c.declinationEastDeg)>180.0f || c.gpsDelayUs>300000U ||
+        !sh_make_gains(&c.tuning,&f->gains)) {
         f->diag.status=PS_DISABLED; return false;
     }
     const float d=c.declinationEastDeg*.01745329252f;
@@ -219,7 +220,7 @@ void ps_run(ps_fusion_t *f,uint32_t now,const gpsNativePvt_t *gps,bool requested
     if (!requested) {
         f->diag.correction=(sh_output){0};
         f->diag.hypothetical=(sh_output){0}; f->diag.hypotheticalTargetValid=false;
-        if (f->estimator.engaged) (void)sh_control(&f->estimator,false,false,0);
+        if (f->estimator.engaged) (void)sh_control(&f->estimator,false,false,0,&f->gains);
     }
     if (f->imuFault || !f->haveImu || !imuShadowAgeOK(now,f->lastImuUs,PS_IMU_GAP_US)) {
         if (!f->haveImu || !imuShadowAgeOK(now,f->lastImuUs,PS_IMU_GAP_US)) imuFault(f);
@@ -264,7 +265,7 @@ void ps_run(ps_fusion_t *f,uint32_t now,const gpsNativePvt_t *gps,bool requested
             f->diag.estimatedAcceleration[j]=kalmanGetAcceleration(&h->k[j]);
         }
         f->diag.status=PS_ESTIMATING; f->diag.estimateValid=true;
-        const sh_output calculated=sh_control(&f->estimator,requested,true,b.headingDeg);
+        const sh_output calculated=sh_control(&f->estimator,requested,true,b.headingDeg,&f->gains);
         f->diag.correction=certified?calculated:(sh_output){0};
         f->diag.hypothetical=hypothetical?calculated:(sh_output){0};
         f->diag.hypotheticalTargetValid=hypothetical && f->estimator.engaged;

@@ -39,7 +39,7 @@ static bool gateSafe(modeInputs_t in) { return in.rx && !in.conflict; }
 static void setRequest(bool requested)
 {
     if (!requested && request) {
-        (void)sh_control(&fusion.estimator,false,false,0);
+        (void)sh_control(&fusion.estimator,false,false,0,&fusion.gains);
         fusion.diag.correction=(sh_output){0};
         fusion.diag.hypothetical=(sh_output){0}; fusion.diag.hypotheticalTargetValid=false;
     }
@@ -54,7 +54,9 @@ void posholdShadowInit(void)
         .provisionalControllerLog=true,
         .declinationEastDeg=(float)settings->declination_cdeg*.01f,
         .gpsDelayUs=(uint32_t)settings->gps_delay_ms*1000U,
-        .gpsVelocityNoiseCms=settings->gps_velocity_noise_cms
+        .gpsVelocityNoiseCms=settings->gps_velocity_noise_cms,
+        .tuning={.p=settings->position_p,.i=settings->position_i,
+            .d=settings->position_d,.a=settings->position_a,.maxAngle=settings->max_angle}
     };
     // This build is diagnostic only, independent of arming or AUX mode.
     (void)posholdShadowConfigure(settings->enabled==1 ? &config : NULL);
@@ -113,7 +115,7 @@ void posholdShadowUpdate(timeUs_t now)
         gate=RECOVERING;
         if (capture && !fusion.estimator.engaged) {
             // Start with a new braking anchor, never the pre-fault target/I.
-            (void)sh_control(&fusion.estimator,true,true,snapshot.headingDeg);
+            (void)sh_control(&fusion.estimator,true,true,snapshot.headingDeg,&fusion.gains);
             if (fusion.estimator.engaged) {
                 if (fusion.config.provisionalDiagnostics) {
                     fusion.diag.hypotheticalTarget[0]=fusion.estimator.target[0];

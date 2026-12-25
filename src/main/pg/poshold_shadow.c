@@ -8,6 +8,11 @@ PG_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig,
     .enabled = 1,
     .gps_delay_ms = 200,
     .gps_velocity_noise_cms = 5,
-    .declination_cdeg = 0
+    .declination_cdeg = 0,
+    .position_p = 30,
+    .position_i = 30,
+    .position_d = 30,
+    .position_a = 30,
+    .max_angle = 25
 );
 #endif
