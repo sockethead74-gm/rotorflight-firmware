@@ -8,6 +8,7 @@ void posholdShadowInit(void);
 bool posholdShadowConfigure(const ps_config_t *config);
 void posholdShadowCapture(timeUs_t now);
 void posholdShadowUpdate(timeUs_t now);
+bool posholdShadowUpdateCheck(timeUs_t now,timeDelta_t sinceLastRun);
 bool posholdShadowGetDiagnostics(timeUs_t now,ps_diag_t *out);
 
 // Existing eight signed Blackbox debug channels; status is packed in field 4.
@@ -41,7 +42,7 @@ enum {
     PH_CTRL_SWITCH=1U<<0, PH_CTRL_REQUEST=1U<<1, PH_CTRL_TARGET=1U<<2,
     PH_CTRL_VALID=1U<<3, PH_CTRL_PROVISIONAL=1U<<4, PH_CTRL_RX_OK=1U<<5,
     PH_CTRL_CONFLICT=1U<<6, PH_CTRL_NEED_OFF=1U<<7, PH_CTRL_ARMED=1U<<8,
-    PH_CTRL_READY=1U<<9, PH_CTRL_LARGE_STICK=1U<<10
+    PH_CTRL_READY=1U<<9, PH_CTRL_LARGE_STICK=1U<<10, PH_CTRL_BRAKING=1U<<11
 };
 void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT]);
 #endif

@@ -134,7 +134,9 @@ static bool makeLocal(ps_fusion_t *f,const gpsNativePvt_t *g,sh_gps *out)
     out->p[0]=(float)((int64_t)g->lat-f->originLat)*f->cmPerLatE7;
     out->p[1]=(float)dlon*f->cmPerLonE7;
     out->v[0]=(float)g->velN*.1f; out->v[1]=(float)g->velE*.1f;
-    out->velocityVariance=(float)f->config.gpsVelocityNoiseCms*f->config.gpsVelocityNoiseCms;
+    // Betaflight 2026.12.2 horizontal GPS R defaults and accuracy scaling.
+    out->positionVariance=sh_gps_accuracy_r(g->hAcc,1000.0f,160.0f,1600.0f);
+    out->velocityVariance=sh_gps_accuracy_r(g->sAcc,300.0f,200.0f,2000.0f);
     out->valid=true;
     // Local hover plane only; this is not an innovation/outlier filter.
     return fabsf(out->p[0])<=100000.0f && fabsf(out->p[1])<=100000.0f;
@@ -161,6 +163,7 @@ static void ingestGps(ps_fusion_t *f,const gpsNativePvt_t *g,uint32_t now)
     if (f->haveGpsSequence && g->sequence==f->lastSequence) return;
     noteSequence(f,g);
     if (f->pending) { ++f->diag.gpsRejected; stopTrack(f,PS_GPS_CLOCK); return; }
+    uint32_t intervalMs=100U; // initial default: configured 10Hz sensor
     int32_t residual=0;
     uint32_t mapped=g->receiptUs-f->config.gpsDelayUs;
     if (f->haveClock) {
@@ -171,6 +174,7 @@ static void ingestGps(ps_fusion_t *f,const gpsNativePvt_t *g,uint32_t now)
             !imuShadowAgeOK(g->receiptUs,f->lastReceiptUs,1500000U)) {
             ++f->diag.gpsRejected; stopTrack(f,PS_GPS_CLOCK); return;
         }
+        intervalMs=delta;
         const uint32_t predicted=f->epochUs+delta*1000U;
         residual=(int32_t)(mapped-predicted);
         if (residual>PS_GPS_RESIDUAL_LIMIT_US || residual< -PS_GPS_RESIDUAL_LIMIT_US) {
@@ -194,7 +198,12 @@ static void ingestGps(ps_fusion_t *f,const gpsNativePvt_t *g,uint32_t now)
         ++f->diag.gpsRejected; stopTrack(f,PS_GPS_QUALITY); return;
     }
     f->haveClock=true; f->lastITow=g->iTOW; f->epochUs=mapped; f->lastReceiptUs=g->receiptUs;
-    f->pendingGps=local; f->pendingEpochUs=mapped; f->pending=true;
+    // BF receipt-time measurement hold. Never apply a GPS observation to
+    // a queued IMU bin that ended before it was available. Epoch mapping
+    // remains for diagnostics and conservative loss/clock guards only.
+    local.holdTicks=(uint16_t)((intervalMs+9U)/10U);
+    if (local.holdTicks>50U) local.holdTicks=50U;
+    f->pendingGps=local; f->pendingEpochUs=g->receiptUs; f->pending=true;
     f->diag.gpsSequence=g->sequence; f->diag.gpsITow=g->iTOW;
     f->diag.gpsEpochUs=mapped; f->diag.gpsReceiptUs=g->receiptUs;
     f->diag.gpsHAccMm=g->hAcc; f->diag.gpsSAccMm=g->sAcc;
@@ -233,7 +242,7 @@ void ps_run(ps_fusion_t *f,uint32_t now,const gpsNativePvt_t *gps,bool requested
         if (f->pending && (int32_t)(b.endUs-f->pendingEpochUs)>=0) {
             const uint32_t age=b.endUs-f->pendingEpochUs;
             if (age>PS_GPS_MAX_AGE_US) { stopTrack(f,PS_GPS_TIMEOUT); continue; }
-            f->pendingGps.tick=b.tick-(age+PS_PERIOD_US/2U)/PS_PERIOD_US;
+            f->pendingGps.tick=b.tick;
             observation=&f->pendingGps; f->pending=false;
         }
         if (!f->haveClock) {
@@ -248,7 +257,7 @@ void ps_run(ps_fusion_t *f,uint32_t now,const gpsNativePvt_t *gps,bool requested
             continue;
         }
         if (observation && (!wasStarted || f->estimator.lastGps!=lastGps)) ++f->diag.gpsAccepted;
-        const sh_history *h=&f->estimator.h[b.tick%SH_HISTORY];
+        const sh_state *h=&f->estimator;
         for (unsigned j=0;j<2;j++) {
             f->diag.position[j]=kalmanGetPosition(&h->k[j]);
             f->diag.velocity[j]=kalmanGetVelocity(&h->k[j]);

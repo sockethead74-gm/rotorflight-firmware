@@ -356,6 +356,9 @@ static void testGateAndLog(void)
     flightModeFlags=ANGLE_MODE;cosTilt=1;armingFlags=0;
     scriptedGps=fix(gateTime,1,1000);
     scriptedImu=sample(gateTime,gateSeq,0,0,0);posholdShadowCapture(gateTime);
+    assert(!posholdShadowUpdateCheck(gateTime,0));
+    assert(posholdShadowUpdateCheck(gateTime,PS_PERIOD_US));
+    gateCapture(5); assert(posholdShadowUpdateCheck(gateTime,0));
     setSwitch(true); // switch high at boot is not enough
     gateStep(30);
     int32_t log[8];posholdShadowReadLog(gateTime,log);
@@ -573,6 +576,60 @@ static void testProvisionalAndDelay(void)
     puts("PASS provisional estimator and logging, 0/300ms startup/wrap and clock jitter, actual IMU/bin/state log, stale and disabled validity");
 }
 
+static void testBetaflightGpsHold(void)
+{
+    closeTo(sh_gps_accuracy_r(800,1000,160,1600),160,.01f);
+    closeTo(sh_gps_accuracy_r(3000,1000,160,1600),480,.01f);
+    closeTo(sh_gps_accuracy_r(20000,1000,160,1600),1600,.01f);
+    closeTo(sh_gps_accuracy_r(600,300,200,2000),400,.01f);
+    sh_state s; sh_reset(&s);
+    const float zero[2]={0,0};
+    sh_gps g={.tick=UINT32_MAX-4U,.p={100,-50},.v={10,0},
+        .positionVariance=160,.velocityVariance=200,.holdTicks=10,.valid=true};
+    assert(sh_step(&s,g.tick,zero,true,&g));
+    const float first=kalmanGetPositionVariance(&s.k[0]);
+    for (unsigned i=1;i<10;i++) assert(sh_step(&s,g.tick+i,zero,true,NULL));
+    const float held=kalmanGetPositionVariance(&s.k[0]);
+    assert(held<first);
+    assert(sh_step(&s,g.tick+10U,zero,true,NULL));
+    // At the hold boundary: identical to a predict-only copy.
+    sh_state copy=s;
+    kalmanUpdateAcceleration(&copy.k[0],0,1500);kalmanPredict(&copy.k[0],.01f);
+    assert(sh_step(&s,g.tick+11U,zero,true,NULL));
+    closeTo(s.k[0].P[0][0],copy.k[0].P[0][0],.001f);
+    closeTo(s.k[0].x[0],copy.k[0].x[0],.001f);
+    assert(s.lastGps==g.tick);
+    for (unsigned i=12;i<=50;i++) assert(sh_step(&s,g.tick+i,zero,true,NULL));
+    assert(!sh_step(&s,g.tick+51U,zero,true,NULL));
+    puts("PASS Betaflight GPS R scaling, hold interval, predict-only after expiry, tick wrap and hard timeout");
+}
+static void testBraking(void)
+{
+    sh_state s; sh_reset(&s); s.started=true;
+    s.k[0].x[0]=100; s.k[0].x[1]=100;
+    assert(!sh_control(&s,true,true,0).valid && s.braking);
+    s.k[0].x[0]=130;
+    sh_output o=sh_control(&s,true,true,0);
+    assert(o.valid && o.north<0 && s.braking && s.target[0]==130 && s.integral[0]==0);
+    s.k[0].x[0]=150; s.k[0].x[1]=5;
+    assert(sh_control(&s,true,true,0).valid && !s.braking && s.target[0]==150);
+    s.k[0].x[0]=200;s.k[0].x[1]=0;
+    assert(sh_control(&s,true,true,0).north<0 && s.target[0]==150);
+    (void)sh_control(&s,false,false,0);
+    s.k[0].x[1]=100;
+    (void)sh_control(&s,true,true,0);
+    s.k[0].x[1]=-20;
+    assert(sh_control(&s,true,true,0).valid && !s.braking);
+    (void)sh_control(&s,false,false,0);
+    s.k[0].x[1]=100;
+    (void)sh_control(&s,true,true,0);
+    for (unsigned i=0;i<119;i++) {
+        assert(sh_control(&s,true,true,0).valid && s.braking);
+    }
+    assert(sh_control(&s,true,true,0).valid && !s.braking);
+    (void)sh_control(&s,false,false,0);assert(!s.engaged && !s.braking);
+    puts("PASS Betaflight braking: frozen I, moving anchor, stop/reversal/1.2s timeout, settled hold and switch release");
+}
 int main(void)
 {
     pidProfile_t profile={0};profile.angle.level_limit=50;profile.angle.level_strength=50;
@@ -580,9 +637,9 @@ int main(void)
     rates.levelExpo[0]=rates.levelExpo[1]=30;
     accelerometerConfig_System.accelerometerTrims.values.roll=10;
     accelerometerConfig_System.accelerometerTrims.values.pitch=-20;
-    testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
+    testBetaflightGpsHold();testBraking();testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
     for (unsigned axis=0;axis<2;axis++) for (unsigned cardinal=0;cardinal<4;cardinal++) testDirection(axis,cardinal);
     testTimeouts();testHypotheticalController();testShadowSchedulerCatchUp();testProvisionalAndDelay();
-    printf("PASS all fusion regressions; fusion state %zu bytes including replay history\n",sizeof(ps_fusion_t));
+    printf("PASS all fusion regressions; fusion state %zu bytes without replay history\n",sizeof(ps_fusion_t));
     return 0;
 }
