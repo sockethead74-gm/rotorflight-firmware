@@ -332,15 +332,19 @@ static void testModeIds(void)
 }
 
 static uint32_t gateTime,gateSeq;
+static void gateCapture(unsigned samples)
+{
+    for (unsigned i=0;i<samples;i++) {
+        gateTime+=2000;scriptedImu=sample(gateTime,++gateSeq,0,0,0);
+        posholdShadowCapture(gateTime);
+        if (gateTime%100000U==0) scriptedGps=fix(gateTime,scriptedGps.sequence+1,
+            (scriptedGps.iTOW+100U)%PS_GPS_WEEK_MS);
+    }
+}
 static void gateStep(unsigned ticks)
 {
     for (unsigned j=0;j<ticks;j++) {
-        for (unsigned i=0;i<5;i++) {
-            gateTime+=2000;scriptedImu=sample(gateTime,++gateSeq,0,0,0);
-            posholdShadowCapture(gateTime);
-        }
-        if (gateTime%100000U==0) scriptedGps=fix(gateTime,scriptedGps.sequence+1,
-            (scriptedGps.iTOW+100U)%PS_GPS_WEEK_MS);
+        gateCapture(5);
         posholdShadowUpdate(gateTime);
     }
 }
@@ -441,6 +445,59 @@ static void testHypotheticalController(void)
     puts("PASS hypothetical-only controller: switch capture, no certified corrections, immediate masking, RX/stale/GPS lockout");
 }
 
+static void testShadowSchedulerCatchUp(void)
+{
+    ps_config_t c=config;
+    c.referenceConfirmed=false; c.provisionalDiagnostics=true; c.provisionalControllerLog=true;
+    assert(posholdShadowConfigure(&c));
+    gateTime=1000000; gateSeq=1;
+    imuValid=gpsValid=rxHealthy=rxChannels=true; failsafeActive=false;
+    flightModeFlags=0; armingFlags=0;
+    scriptedGps=fix(gateTime,1,1000);
+    scriptedImu=sample(gateTime,gateSeq,0,0,0); posholdShadowCapture(gateTime);
+    setSwitch(false); gateStep(30); setSwitch(true); gateStep(2);
+    ps_diag_t before,after;
+    int32_t out[PH_LOG_COUNT];
+    assert(posholdShadowGetDiagnostics(gateTime,&before) && before.hypothetical.valid);
+    // Match field failure: stale published bin (>30ms), fresh IMU,
+    // oldest queued bin still within the pre-existing 30ms backlog limit.
+    gateCapture(16); // 32ms without servicing fusion
+    posholdShadowReadFusionLog(gateTime,out);
+    assert(!(out[PH_FLAGS]&PH_LOG_ESTIMATE) && !(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_REQUEST);
+    posholdShadowUpdate(gateTime);
+    assert(posholdShadowGetDiagnostics(gateTime,&after) && after.hypothetical.valid && !after.correction.valid);
+    assert(after.resets==before.resets && after.tick==before.tick+3);
+    assert(after.hypotheticalTargetValid && after.hypotheticalTarget[0]==before.hypotheticalTarget[0] &&
+        after.hypotheticalTarget[1]==before.hypotheticalTarget[1]);
+    posholdShadowReadFusionLog(gateTime,out);
+    assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF) && (out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+    // True stale queue: oldest pending bin exceeds 30ms even though IMU
+    // has remained live. Must still reset and latch off.
+    gateCapture(21); posholdShadowUpdate(gateTime);
+    assert(!posholdShadowGetDiagnostics(gateTime,&after) && !after.hypothetical.valid);
+    assert(after.resets>before.resets);
+    gateStep(30); posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
+    assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+    setSwitch(false); gateStep(1); setSwitch(true); gateStep(2);
+    assert(posholdShadowGetDiagnostics(gateTime,&after) && after.hypothetical.valid);
+    // Real missing IMU sample while the switch is held still latches off.
+    imuValid=false; gateCapture(1); posholdShadowUpdate(gateTime);
+    imuValid=true; gateStep(30); posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
+    assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+    // A stale state may not start a new request.
+    setSwitch(false); gateStep(1); gateCapture(16); setSwitch(true);
+    posholdShadowUpdate(gateTime); posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
+    assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_REQUEST));
+    puts("PASS 32ms published-state catch-up, immutable target, stale output masking, true backlog/IMU faults and stale activation lockout");
+}
+
 static void testProvisionalAndDelay(void)
 {
     // Start with first PVT already 64ms old, 100Hz service and 500Hz IMU.
@@ -499,7 +556,7 @@ int main(void)
     accelerometerConfig_System.accelerometerTrims.values.pitch=-20;
     testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
     for (unsigned axis=0;axis<2;axis++) for (unsigned cardinal=0;cardinal<4;cardinal++) testDirection(axis,cardinal);
-    testTimeouts();testHypotheticalController();testProvisionalAndDelay();
+    testTimeouts();testHypotheticalController();testShadowSchedulerCatchUp();testProvisionalAndDelay();
     printf("PASS all fusion regressions; fusion state %zu bytes including replay history\n",sizeof(ps_fusion_t));
     return 0;
 }

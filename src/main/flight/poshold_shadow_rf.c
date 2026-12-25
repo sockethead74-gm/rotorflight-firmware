@@ -67,6 +67,19 @@ void posholdShadowCapture(timeUs_t now)
     const bool valid=imuGetShadowSample(now,&sample);
     ps_push_imu(&fusion,valid?&sample:NULL,(uint32_t)now);
 }
+// A stale *published* bin can coexist with fresh, contiguous IMU bins
+// awaiting the cooperative task. Permit catch-up only for an existing
+// provisional/log-only request. The estimator's own backlog, sensor and
+// clock guards still apply; the Blackbox freshness limit is unchanged.
+static bool canCatchUpShadow(timeUs_t now)
+{
+    return fusion.config.provisionalDiagnostics && fusion.config.provisionalControllerLog &&
+        fusion.diag.estimateValid && fusion.diag.status==PS_ESTIMATING &&
+        fusion.estimator.started && !fusion.imuFault && fusion.haveImu &&
+        imuShadowAgeOK(now,fusion.lastImuUs,PS_IMU_GAP_US) &&
+        fusion.haveClock && imuShadowAgeOK(now,fusion.epochUs,PS_GPS_MAX_AGE_US) &&
+        fusion.count>0 && imuShadowAgeOK(now,fusion.queue[fusion.readIndex].endUs,PS_MAX_BIN_AGE_US);
+}
 void posholdShadowUpdate(timeUs_t now)
 {
     if (!fusion.configured) return;
@@ -77,15 +90,16 @@ void posholdShadowUpdate(timeUs_t now)
     if (!allowed || !gateSafe(in)) gate=WAIT_OFF;
     else if (!in.sw) gate=READY;
     else if (gate==READY || gate==REQUESTED) {
-        gate=estimateBefore ? REQUESTED : WAIT_OFF;
+        gate=(estimateBefore || (gate==REQUESTED && canCatchUpShadow(now))) ? REQUESTED : WAIT_OFF;
     }
     // Large sticks are deliberately logged, not an override of a shadow-only
     // computation. Pilot already has 100% control. No hidden target recapture.
     setRequest(gate==REQUESTED);
     gpsNativePvt_t gps;
     const bool valid=gpsGetNativePvt(&gps);
+    const uint32_t resetsBefore=fusion.diag.resets;
     ps_run(&fusion,(uint32_t)now,valid?&gps:NULL,request);
-    if (request && !ps_get_diag(&fusion,(uint32_t)now,&snapshot)) {
+    if (request && (fusion.diag.resets!=resetsBefore || !ps_get_diag(&fusion,(uint32_t)now,&snapshot))) {
         // Never silently recapture after a sensor/clock fault during a run.
         gate=WAIT_OFF;
         setRequest(false);
