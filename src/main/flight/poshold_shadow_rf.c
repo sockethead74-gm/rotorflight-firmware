@@ -1,4 +1,4 @@
-/* GPL-3.0-or-later. Shadow diagnostics; no writes into the control path. */
+/* GPL-3.0-or-later. Shadow diagnostics and explicit disarmed bench angle targets. */
 #include "platform.h"
 #include "flight/poshold_shadow_rf.h"
 #ifdef POSHOLD_SHADOW_ENABLED
@@ -21,6 +21,7 @@ static uint32_t recoveryStartUs, recoveryGpsAccepted;
 static gate_t gate;
 static ps_fusion_t fusion;
 static bool request;
+static bool benchReady, benchApplied;
 typedef struct {
     bool sw, rx, conflict, angle, largeStick;
 } modeInputs_t;
@@ -36,6 +37,38 @@ static modeInputs_t readModeInputs(void)
     };
 }
 static bool gateSafe(modeInputs_t in) { return in.rx && !in.conflict; }
+// Shadow recovery policy is unchanged. Bench authority is separate: never
+// permit an armed aircraft, other modes, large stick inputs or inverted attitude.
+static bool benchConditions(modeInputs_t in)
+{
+    return posholdShadowConfig()->bench_enable==1 &&
+        !ARMING_FLAG(ARMED) && gateSafe(in) && in.angle && !in.largeStick &&
+        getCosTiltAngle()>0.0f;
+}
+static void benchService(modeInputs_t in)
+{
+    if (!benchConditions(in)) benchReady=benchApplied=false;
+    else if (!in.sw) { benchReady=true; benchApplied=false; }
+}
+bool posholdBenchGetAngles(timeUs_t now,float *roll,float *pitch)
+{
+    if (!roll || !pitch || posholdShadowConfig()->bench_enable!=1) return false;
+    const modeInputs_t in=readModeInputs();
+    benchService(in);
+    ps_diag_t d;
+    if (!benchReady || !in.sw || !request || !ps_get_diag(&fusion,(uint32_t)now,&d) ||
+        !d.hypothetical.valid || !imuShadowFinite(d.hypothetical.roll) ||
+        !imuShadowFinite(d.hypothetical.pitch)) {
+        // Loss following application requires release/reselect for the bench.
+        if (benchApplied) benchReady=false;
+        benchApplied=false;
+        return false;
+    }
+    *roll=d.hypothetical.roll;
+    *pitch=d.hypothetical.pitch;
+    benchApplied=true;
+    return true;
+}
 static void setRequest(bool requested)
 {
     if (!requested && request) {
@@ -58,12 +91,13 @@ void posholdShadowInit(void)
         .tuning={.p=settings->position_p,.i=settings->position_i,
             .d=settings->position_d,.a=settings->position_a,.maxAngle=settings->max_angle}
     };
-    // This build is diagnostic only, independent of arming or AUX mode.
+    // Navigation remains provisional; bench access is independently disarmed-gated.
     (void)posholdShadowConfigure(settings->enabled==1 ? &config : NULL);
 }
 bool posholdShadowConfigure(const ps_config_t *config)
 {
     request=false; gate=WAIT_OFF; recoveryHealthy=false;
+    benchReady=benchApplied=false;
     return ps_configure(&fusion,config);
 }
 void posholdShadowCapture(timeUs_t now)
@@ -84,6 +118,7 @@ void posholdShadowUpdate(timeUs_t now)
 {
     if (!fusion.configured) return;
     const modeInputs_t in=readModeInputs();
+    benchService(in);
     const bool allowed=fusion.config.provisionalDiagnostics ? fusion.config.provisionalControllerLog : fusion.config.referenceConfirmed;
     gpsNativePvt_t gps;
     const bool valid=gpsGetNativePvt(&gps);
@@ -132,6 +167,7 @@ void posholdShadowUpdate(timeUs_t now)
         setRequest(false);
     }
     if (gate!=RECOVERING) recoveryHealthy=false;
+    if (benchApplied && (!request || !fresh)) benchReady=benchApplied=false;
 }
 
 bool posholdShadowGetDiagnostics(timeUs_t now,ps_diag_t *out)
@@ -249,6 +285,7 @@ void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT])
     if (gate==READY && gateSafe(in)) cf|=PH_CTRL_READY;
     if (ARMING_FLAG(ARMED)) cf|=PH_CTRL_ARMED;
     if (in.largeStick) cf|=PH_CTRL_LARGE_STICK;
+    if (benchApplied && benchReady && valid && requested && benchConditions(in)) cf|=PH_CTRL_BENCH_APPLIED;
     if (valid && requested && d.hypotheticalTargetValid) {
         cf|=PH_CTRL_TARGET;
         if (fusion.estimator.braking) cf|=PH_CTRL_BRAKING;

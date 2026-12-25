@@ -43,7 +43,8 @@
 #include "fc/runtime_config.h"
 
 #include "flight/imu.h"
-#include "flight/poshold_fusion.h"
+#include "flight/poshold_shadow_rf.h"
+#include "drivers/time.h"
 #include "flight/gps_rescue.h"
 
 #include "sensors/acceleration.h"
@@ -132,13 +133,23 @@ bool levelingGetShadowPilotTarget(int axis, float *targetDeg)
 }
 #endif
 
-static float calcLevelErrorAngle(int axis)
+static float calcLevelErrorAngle(int axis, bool angleMode)
 {
     const rollAndPitchTrims_t *angleTrim = &accelerometerConfig()->accelerometerTrims;
     float angle = level.AngleLimit * getLevelModeDeflection(axis);
 
 #ifdef USE_GPS_RESCUE
     angle += gpsRescueAngle[axis] / 100.0f; // ANGLE IS IN CENTIDEGREES
+#endif
+#ifdef POSHOLD_SHADOW_ENABLED
+    float benchRoll, benchPitch;
+    if (angleMode && posholdBenchGetAngles(micros(), &benchRoll, &benchPitch)) {
+        // Replace (not add to) the pilot angle, exactly as BF's pidLevel.
+        // In this adapter the command is trim-relative, like the pilot demand.
+        angle = axis == FD_ROLL ? benchRoll : benchPitch;
+    }
+#else
+    (void)angleMode;
 #endif
     angle = constrainf(angle, -level.AngleLimit, level.AngleLimit);
 
@@ -224,7 +235,7 @@ float angleModeApply(int axis, float pidSetpoint)
 {
     if (axis == FD_ROLL || axis == FD_PITCH)
     {
-        float errorAngle = calcLevelErrorAngle(axis);
+        float errorAngle = calcLevelErrorAngle(axis, true);
 
         if (!isAirborne())
             errorAngle *= 0.25f;
@@ -239,7 +250,7 @@ float horizonModeApply(int axis, float pidSetpoint)
 {
     if (axis == FD_ROLL || axis == FD_PITCH)
     {
-        float errorAngle = calcLevelErrorAngle(axis);
+        float errorAngle = calcLevelErrorAngle(axis, false);
 
         if (!isAirborne())
             errorAngle *= 0.25f;

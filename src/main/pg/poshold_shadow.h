@@ -8,5 +8,7 @@ typedef struct {
     int16_t declination_cdeg;
     // Append only: pgLoad resets to defaults then copies the old prefix.
     uint8_t position_p, position_i, position_d, position_a, max_angle;
+    uint8_t reserved_v07b_padding; // preserve old PG size and ignore old padding
+    uint8_t bench_enable; // disarmed-only, explicit opt-in
 } posholdShadowConfig_t;
 PG_DECLARE(posholdShadowConfig_t, posholdShadowConfig);

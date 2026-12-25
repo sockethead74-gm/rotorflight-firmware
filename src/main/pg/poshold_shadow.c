@@ -13,6 +13,7 @@ PG_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig,
     .position_i = 30,
     .position_d = 30,
     .position_a = 30,
-    .max_angle = 25
+    .max_angle = 25,
+    .bench_enable = 0
 );
 #endif

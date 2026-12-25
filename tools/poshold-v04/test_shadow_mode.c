@@ -4,6 +4,7 @@
 #include "platform.h"
 #include "flight/poshold_shadow_rf.h"
 #include "flight/leveling.h"
+#include "flight/imu.h"
 #include "fc/rc.h"
 #include "fc/runtime_config.h"
 #include "flight/failsafe.h"
@@ -38,7 +39,11 @@ bool failsafeIsActive(void) { return failsafeActive; }
 float getRcDeflection(int axis) { return deflection[axis]; }
 float getDeflection(int axis) { return deflection[axis]; }
 float getCosTiltAngle(void) { return cosTilt; }
-timeUs_t micros(void) { return 10000000U; }
+static timeUs_t testMicros=10000000U;
+timeUs_t micros(void) { return testMicros; }
+attitudeEulerAngles_t attitude;
+bool isAirborne(void) { return false; }
+bool isUpsidedown(void) { return cosTilt<0; }
 unsigned pinioWrites;
 void pinioSet(int index,bool on) { (void)index;(void)on;++pinioWrites; }
 void setTaskEnabled(taskId_e taskId,bool enabled) { (void)taskId;(void)enabled; }
@@ -687,6 +692,8 @@ static void testTuning(void)
     // Version-0 PG prefix is 8 bytes. pgLoad copies that prefix over
     // defaults, preserving old settings without overwriting new defaults.
     _Static_assert(offsetof(posholdShadowConfig_t,position_p)==8,"legacy PG layout changed");
+    _Static_assert(offsetof(posholdShadowConfig_t,bench_enable)==14,"old PG padding must not enable bench");
+    assert(pgResetTemplate_posholdShadowConfig.bench_enable==0);
     const posholdShadowConfig_t legacy={.enabled=1,.gps_delay_ms=123,
         .gps_velocity_noise_cms=17,.declination_cdeg=-345};
     posholdShadowConfig_t cfg=pgResetTemplate_posholdShadowConfig;
@@ -762,6 +769,71 @@ static void testTuningAdapter(void)
     puts("PASS actual PG settings reach shadow control and persist through estimator auto-recovery");
 }
 
+// Exercise the real Angle Mode angle -> rate conversion, not a reimplementation.
+static void testBenchAdapter(void)
+{
+    posholdShadowConfig_System=pgResetTemplate_posholdShadowConfig;
+    posholdShadowInit();
+    gateTime=1000000;gateSeq=1;
+    imuValid=gpsValid=rxHealthy=rxChannels=true;failsafeActive=false;
+    flightModeFlags=ANGLE_MODE;armingFlags=0;cosTilt=1;
+    scriptedGps=fix(gateTime,1,1000);
+    scriptedImu=sample(gateTime,gateSeq,0,0,0);posholdShadowCapture(gateTime);
+    setSwitch(false);gateStep(30);setSwitch(true);
+    for (unsigned k=0;k<30;k++) {
+        gateCapture(5);scriptedGps.velN=600;scriptedGps.velE=300;posholdShadowUpdate(gateTime);
+    }
+    testMicros=gateTime;
+    ps_diag_t d;
+    assert(posholdShadowGetDiagnostics(gateTime,&d)&&d.hypothetical.valid);
+    attitude.values.roll=30;attitude.values.pitch=-50;
+    // Stock angle gain=5 and disarmed ground scale=.25. Trim +1/-2.
+    const float manualRoll=-2*1.25f, manualPitch=3*1.25f;
+    closeTo(angleModeApply(FD_ROLL,0),manualRoll,.001f);
+    closeTo(angleModeApply(FD_PITCH,0),manualPitch,.001f);
+    posholdShadowConfig_System.bench_enable=1;
+    // Enabling with switch already high cannot grant authority.
+    closeTo(angleModeApply(FD_ROLL,0),manualRoll,.001f);
+    setSwitch(false);gateStep(2);setSwitch(true);
+    for (unsigned k=0;k<20;k++) {
+        gateCapture(5);scriptedGps.velN=600;scriptedGps.velE=300;posholdShadowUpdate(gateTime);
+    }
+    testMicros=gateTime;
+    assert(posholdShadowGetDiagnostics(gateTime,&d)&&d.hypothetical.valid&&!d.correction.valid);
+    assert(fabsf(d.hypothetical.roll)+fabsf(d.hypothetical.pitch)>1);
+    closeTo(angleModeApply(FD_ROLL,0),(d.hypothetical.roll-2)*1.25f,.001f);
+    closeTo(angleModeApply(FD_PITCH,0),(d.hypothetical.pitch+3)*1.25f,.001f);
+    closeTo(angleModeApply(FD_YAW,123),123,.001f);
+    int32_t log[PH_LOG_COUNT];posholdShadowReadFusionLog(gateTime,log);
+    assert(log[PH_CTRL_FLAGS]&PH_CTRL_BENCH_APPLIED);
+    // Immediate switch release, even before estimator update.
+    setSwitch(false);
+    closeTo(angleModeApply(FD_ROLL,0),manualRoll,.001f);
+    posholdShadowReadFusionLog(gateTime,log);assert(!(log[PH_CTRL_FLAGS]&PH_CTRL_BENCH_APPLIED));
+    gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
+    float roll,pitch;assert(posholdBenchGetAngles(gateTime,&roll,&pitch));
+    // Armed state never receives bench correction.
+    armingFlags=ARMED;
+    closeTo(angleModeApply(FD_PITCH,0),manualPitch,.001f);
+    armingFlags=0;assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
+    setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
+    assert(posholdBenchGetAngles(gateTime,&roll,&pitch));
+    // RX fault immediate mask, no auto resume with switch held.
+    rxChannels=false;assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
+    rxChannels=true;assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
+    setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
+    assert(posholdBenchGetAngles(gateTime,&roll,&pitch));
+    assert(!posholdBenchGetAngles(gateTime+40000,&roll,&pitch));
+    assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
+    setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
+    assert(posholdBenchGetAngles(gateTime,&roll,&pitch));
+    deflection[0]=.6f;assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
+    deflection[0]=0;assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
+    posholdShadowConfig_System.bench_enable=0;setSwitch(false);
+    attitude=(attitudeEulerAngles_t){0};
+    puts("PASS v0.8 real Angle Mode injection, trim, stock ground gain, yaw pass-through, opt-in, release, armed/RX/age/stick lockout");
+}
+
 int main(void)
 {
     pidProfile_t profile={0};profile.angle.level_limit=50;profile.angle.level_strength=50;
@@ -772,6 +844,7 @@ int main(void)
     testTuning();testTuningAdapter();testLowG();testBetaflightGpsHold();testBraking();testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
     for (unsigned axis=0;axis<2;axis++) for (unsigned cardinal=0;cardinal<4;cardinal++) testDirection(axis,cardinal);
     testTimeouts();testHypotheticalController();testShadowSchedulerCatchUp();testProvisionalAndDelay();
+    testBenchAdapter();
     printf("PASS all fusion regressions; fusion state %zu bytes without replay history\n",sizeof(ps_fusion_t));
     return 0;
 }
