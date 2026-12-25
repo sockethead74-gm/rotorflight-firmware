@@ -321,7 +321,21 @@ static const blackboxConditionalFieldDefinition_t blackboxGpsGFields[] = {
     {"GPS_coord",          1, SIGNED,   PREDICT(HOME_COORD), ENCODING(SIGNED_VB),   CONDITION(ALWAYS)},
     {"GPS_altitude",      -1, UNSIGNED, PREDICT(0),          ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
     {"GPS_speed",         -1, UNSIGNED, PREDICT(0),          ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
-    {"GPS_ground_course", -1, UNSIGNED, PREDICT(0),          ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)}
+    {"GPS_ground_course", -1, UNSIGNED, PREDICT(0),          ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_pvtSeq", -1, UNSIGNED, PREDICT(0), ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_pvtValid", -1, UNSIGNED, PREDICT(0), ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_iTOW", -1, UNSIGNED, PREDICT(0), ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_receiptUs", -1, UNSIGNED, PREDICT(0), ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_velN", -1, SIGNED, PREDICT(0), ENCODING(SIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_velE", -1, SIGNED, PREDICT(0), ENCODING(SIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_velD", -1, SIGNED, PREDICT(0), ENCODING(SIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_hMSLmm", -1, SIGNED, PREDICT(0), ENCODING(SIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_hAcc", -1, UNSIGNED, PREDICT(0), ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_vAcc", -1, UNSIGNED, PREDICT(0), ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_sAcc", -1, UNSIGNED, PREDICT(0), ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_pDOP", -1, UNSIGNED, PREDICT(0), ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_magFresh", -1, UNSIGNED, PREDICT(0), ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)},
+    {"GPS_magAgeUs", -1, UNSIGNED, PREDICT(0), ENCODING(UNSIGNED_VB), CONDITION(ALWAYS)}
 };
 
 // GPS home frame
@@ -437,6 +451,9 @@ typedef struct blackboxGpsState_s {
     int32_t GPS_home[2];
     int32_t GPS_coord[2];
     uint8_t GPS_numSat;
+    uint32_t pvtSequence;
+    bool pvtSeen;
+    bool homeWritten;
 } blackboxGpsState_t;
 
 // This data is updated really infrequently:
@@ -1261,6 +1278,7 @@ static void writeGPSHomeFrame(void)
 
     gpsHistory.GPS_home[0] = GPS_home[0];
     gpsHistory.GPS_home[1] = GPS_home[1];
+    gpsHistory.homeWritten = true;
 }
 
 static void writeGPSFrame(timeUs_t currentTimeUs)
@@ -1284,6 +1302,35 @@ static void writeGPSFrame(timeUs_t currentTimeUs)
     blackboxWriteUnsignedVB(gpsSol.llh.altCm / 10); // was originally designed to transport meters in int16, but +-3276.7m is a good compromise
     blackboxWriteUnsignedVB(gpsSol.groundSpeed);
     blackboxWriteUnsignedVB(gpsSol.groundCourse);
+
+    // Read-only diagnostics. No changes to the estimator, IMU or controls.
+    gpsNativePvt_t pvt = {0};
+    const bool havePvt = gpsGetNativePvtLog(&pvt);
+    blackboxWriteUnsignedVB(pvt.sequence);
+    blackboxWriteUnsignedVB(havePvt && pvt.valid);
+    blackboxWriteUnsignedVB(pvt.iTOW);
+    blackboxWriteUnsignedVB(pvt.receiptUs);
+    blackboxWriteSignedVB(pvt.velN);
+    blackboxWriteSignedVB(pvt.velE);
+    blackboxWriteSignedVB(pvt.velD);
+    blackboxWriteSignedVB(pvt.hMSL);
+    blackboxWriteUnsignedVB(pvt.hAcc);
+    blackboxWriteUnsignedVB(pvt.vAcc);
+    blackboxWriteUnsignedVB(pvt.sAcc);
+    blackboxWriteUnsignedVB(pvt.pDOP);
+    // UINT32_MAX means no calibrated compass sample is available.
+    uint32_t magAgeUs = UINT32_MAX;
+    bool magFresh = false;
+#if defined(USE_MAG) && defined(USE_IMU_SHADOW)
+    if (sensors(SENSOR_MAG) && mag.shadowHasSample && compassIsCalibrationComplete()) {
+        magAgeUs = (uint32_t)(micros() - mag.shadowLastSampleUs);
+        magFresh = magAgeUs <= 300000U && compassIsHealthy();
+    }
+#endif
+    blackboxWriteUnsignedVB(magFresh);
+    blackboxWriteUnsignedVB(magAgeUs);
+    gpsHistory.pvtSequence = pvt.sequence;
+    gpsHistory.pvtSeen = havePvt;
 
     gpsHistory.GPS_numSat = gpsSol.numSat;
     gpsHistory.GPS_coord[GPS_LATITUDE] = gpsSol.llh.lat;
@@ -2008,13 +2055,18 @@ static void blackboxLogIteration(timeUs_t currentTimeUs)
 
 #ifdef USE_GPS
     if (featureIsEnabled(FEATURE_GPS) && isFieldEnabled(FIELD_SELECT(GPS))) {
-        if (blackboxShouldLogGPSFrame()) {
-            if (blackboxShouldLogGpsHomeFrame()) {
+        const bool periodic = blackboxShouldLogGPSFrame();
+        uint32_t seq;
+        const bool newPvt = gpsGetNativePvtSequence(&seq) &&
+            (!gpsHistory.pvtSeen || seq != gpsHistory.pvtSequence);
+        const bool homeDue = periodic && blackboxShouldLogGpsHomeFrame();
+        if (newPvt || homeDue || (periodic && blackboxShouldLogGpsCoordFrame())) {
+            if (!gpsHistory.homeWritten || homeDue ||
+                GPS_home[0] != gpsHistory.GPS_home[0] ||
+                GPS_home[1] != gpsHistory.GPS_home[1]) {
                 writeGPSHomeFrame();
-                writeGPSFrame(currentTimeUs);
-            } else if (blackboxShouldLogGpsCoordFrame()) {
-                writeGPSFrame(currentTimeUs);
             }
+            writeGPSFrame(currentTimeUs);
         }
     }
 #endif

@@ -1,0 +1,411 @@
+/* Host regression tests of the RF source adapter. Transport is scripted.
+ * Synthetic truth is not a real flight model or measured GPS latency.
+ */
+#include "platform.h"
+#include "flight/poshold_shadow_rf.h"
+#include "flight/leveling.h"
+#include "fc/rc.h"
+#include "fc/runtime_config.h"
+#include "flight/failsafe.h"
+#include "msp/msp_box.h"
+#include "common/bitarray.h"
+#include "build/debug.h"
+#include "pg/accel.h"
+#include "pg/modes.h"
+#include "io/piniobox.h"
+#include "scheduler/scheduler.h"
+#include <assert.h>
+#include <stdio.h>
+#include <math.h>
+#include <string.h>
+
+static imuShadowSample_t scriptedImu;
+static gpsNativePvt_t scriptedGps;
+static bool imuValid,gpsValid;
+static bool rxHealthy=true,rxChannels=true,failsafeActive=false;
+static float deflection[4],cosTilt=1.0f;
+uint8_t armingFlags;
+uint16_t flightModeFlags;
+float rcInput[MAX_SUPPORTED_RC_CHANNEL_COUNT];
+modeActivationCondition_t modeActivationConditions_SystemArray[MAX_MODE_ACTIVATION_CONDITION_COUNT];
+accelerometerConfig_t accelerometerConfig_System;
+static controlRateConfig_t rates;
+controlRateConfig_t *currentControlRateProfile=&rates;
+bool rxIsReceivingSignal(void) { return rxHealthy; }
+bool rxAreFlightChannelsValid(void) { return rxChannels; }
+bool failsafeIsActive(void) { return failsafeActive; }
+float getRcDeflection(int axis) { return deflection[axis]; }
+float getDeflection(int axis) { return deflection[axis]; }
+float getCosTiltAngle(void) { return cosTilt; }
+timeUs_t micros(void) { return 10000000U; }
+unsigned pinioWrites;
+void pinioSet(int index,bool on) { (void)index;(void)on;++pinioWrites; }
+void setTaskEnabled(taskId_e taskId,bool enabled) { (void)taskId;(void)enabled; }
+static void setSwitch(bool on)
+{
+    boxBitmask_t modes={0};
+    if (on) bitArraySet(&modes,BOXPOSHOLDSHADOW);
+    rcModeUpdate(&modes);
+}
+
+bool imuGetShadowSample(timeUs_t now,imuShadowSample_t *out)
+{
+    (void)now; *out=scriptedImu; return imuValid;
+}
+bool gpsGetNativePvt(gpsNativePvt_t *out)
+{
+    *out=scriptedGps; return gpsValid;
+}
+static const ps_config_t config={true,0.0f,100000U};
+static void closeTo(float a,float b,float tol)
+{
+    if (!imuShadowFinite(a)||fabsf(a-b)>tol) {
+        fprintf(stderr,"actual %.5f expected %.5f tolerance %.5f\n",(double)a,(double)b,(double)tol);
+        assert(false);
+    }
+}
+static imuShadowSample_t sample(uint32_t t,uint32_t seq,float north,float east,float heading)
+{
+    return (imuShadowSample_t){.attitudeUs=t,.accUs=t-500U,.magUs=t-2000U,.sequence=seq,
+        .estimatedNeuCmss={north,east,0},.estimatedYawDeg=heading,
+        .magCorrectionAvailable=true,.valid=true};
+}
+static gpsNativePvt_t fix(uint32_t t,uint32_t seq,uint32_t itow)
+{
+    return (gpsNativePvt_t){.lat=400000000,.lon=-830000000,.velN=0,.velE=0,.hAcc=800,
+        .sAcc=120,.numSat=12,.iTOW=itow,.receiptUs=t,.sequence=seq,.valid=true};
+}
+static void push(ps_fusion_t *f,uint32_t t,uint32_t seq,float n,float e)
+{
+    imuShadowSample_t s=sample(t,seq,n,e,0);
+    ps_push_imu(f,&s,t);
+}
+static float fromBits(uint32_t bits)
+{
+    float v; memcpy(&v,&bits,sizeof(v)); return v;
+}
+
+static void testBins(void)
+{
+    ps_fusion_t f;
+    assert(ps_configure(&f,&config));
+    uint32_t t=UINT32_MAX-5000;
+    push(&f,t,UINT32_MAX-1,0,0);
+    push(&f,t+=2000,UINT32_MAX,10,-10);
+    push(&f,t+=3000,0,20,-20);
+    push(&f,t+=2000,1,30,-30);
+    push(&f,t+=4000,2,40,-40);
+    assert(f.count==1 && f.coveredUs==1000);
+    closeTo(f.queue[0].accel[0],26,0.001f);
+    closeTo(f.queue[0].accel[1],-26,0.001f);
+    assert(f.queue[0].endUs==t-1000 && f.queue[0].tick==1);
+    push(&f,t+=3000,3,50,-50);
+    push(&f,t+=3000,4,60,-60);
+    push(&f,t+=3000,5,70,-70);
+    assert(f.count==2 && f.coveredUs==0);
+    closeTo(f.queue[1].accel[0],58.0f,0.001f);
+    // Invalid/nonfinite / sequence discontinuity / overflow clear queue immediately.
+    push(&f,t+=2000,7,0,0); assert(f.imuFault && f.count==0);
+    push(&f,t+=2000,8,fromBits(0x7fc00000U),0); assert(f.imuFault && !f.haveImu);
+    assert(ps_configure(&f,&config));
+    for (uint32_t i=0;i<=25;i++) push(&f,1000+i*2000,i,0,0);
+    assert(f.imuFault && f.count==0);
+    ps_config_t bad=config; bad.referenceConfirmed=false;
+    assert(!ps_configure(&f,&bad));
+    bad=config;bad.declinationEastDeg=fromBits(0x7f800000U);
+    assert(!ps_configure(&f,&bad));
+    printf("PASS duration-weighted 10 ms bins, boundary split, local/sequence wrap, missing sample, overflow and invalid config\n");
+}
+
+static void testClock(void)
+{
+    ps_fusion_t f;
+    assert(ps_configure(&f,&config));
+    uint32_t t=UINT32_MAX-40000U,seq=0;
+    gpsNativePvt_t g=fix(t,UINT32_MAX,PS_GPS_WEEK_MS-120);
+    push(&f,t,seq++,0,0); ps_run(&f,t,&g,false);
+    assert(f.haveClock && f.epochUs==t-100000U && f.pending);
+    for (unsigned k=1;k<=60;k++) {
+        push(&f,t+2000*k,seq++,0,0);
+        if (k%5==0) ps_run(&f,t+2000*k,&g,false);
+    }
+    assert(f.diag.gpsAccepted==1 && f.estimator.started);
+    // Next frame across GPS week + micros wrap. 4ms transport variation.
+    uint32_t nextReceipt=t+124000U;
+    g=fix(nextReceipt,0,0);
+    push(&f,t+122000U,seq++,0,0);
+    push(&f,t+124000U,seq++,0,0);
+    ps_run(&f,nextReceipt,&g,false);
+    assert(f.haveClock && f.diag.gpsClockResidualUs==4000);
+    assert(f.epochUs==t+20250U); // 120ms true delta, slowly trimmed by 250us
+    assert(f.pending);
+    for (unsigned k=0;k<3;k++) push(&f,nextReceipt+2000*(k+1),seq++,0,0);
+    t=nextReceipt+6000U;ps_run(&f,t,&g,false);
+    assert(f.diag.gpsAccepted==2 && f.estimator.started);
+    uint32_t mapped=f.epochUs;
+    g.sequence++;g.receiptUs=t; // same measurement, different parser publication
+    ps_run(&f,t,&g,false);assert(f.diag.gpsAccepted==2 && f.diag.gpsRejected==1 && f.epochUs==mapped);
+    g.sequence++;g.iTOW=PS_GPS_WEEK_MS-100; // out-of-order previous epoch
+    ps_run(&f,t,&g,false);assert(f.diag.gpsRejected==2 && f.epochUs==mapped);
+    g.sequence++;g.iTOW=10000; // receiver clock discontinuity
+    ps_run(&f,t,&g,false);assert(!f.haveClock && !f.estimator.started && f.diag.status==PS_GPS_CLOCK);
+    g.sequence++;g.iTOW=10100;g.receiptUs=t;
+    ps_run(&f,t,&g,false);assert(f.haveClock && f.pending);
+    // Bad GPS accuracy invalidates even while IMU healthy.
+    g.sequence++;g.hAcc=3001; ps_run(&f,t,&g,true);
+    assert(f.diag.status==PS_GPS_QUALITY && !f.haveClock && !f.diag.correction.valid);
+    g.sequence++;g.hAcc=800;g.iTOW+=100;ps_run(&f,t,&g,true);
+    assert(f.haveClock);
+    ps_run(&f,t,NULL,true);assert(f.diag.status==PS_GPS_TIMEOUT && !f.haveClock);
+    printf("PASS GPS week/micros/sequence wrap, receipt jitter mapping, duplicate, out-of-order, clock reset, accuracy and loss\n");
+}
+
+// Feed real native PVT units and actual RF IMU transform, through wrapper.
+// Ideal 100Hz truth with 500Hz IMU observations, 10Hz GPS, 100ms latency,
+// deterministic +/-8ms receipt jitter and an irregular estimator service period.
+static void testDirection(unsigned axis,unsigned cardinal)
+{
+    uint32_t base=UINT32_MAX-300000U;
+    assert(posholdShadowConfigure(&config));
+    setSwitch(false);
+    flightModeFlags=ANGLE_MODE;
+    rxHealthy=true; rxChannels=true; failsafeActive=false; cosTilt=1.0f;
+    const float heading=90.0f*cardinal;
+    const float psi=heading*.01745329252f;
+    const float a=14.709975f;
+    uint32_t epoch=0,nextPoll=10000,seq=0,gseq=0;
+    const int jitter[]={0,8000,-6000,4000,-8000};
+    gpsValid=false;imuValid=true;
+    ps_diag_t d={0};
+    for (uint32_t t=0;t<=2000000;t+=2000) {
+        float u=t>1000000U?a:0;
+        float n=axis==0?u:0,e=axis==1?u:0;
+        // Body axes X forward, Y left. RF pure-yaw matrix uses NWU.
+        float r[3][3]={{cosf(psi),sinf(psi),0},{-sinf(psi),cosf(psi),0},{0,0,1}};
+        float raw[3]={(n*cosf(psi)+e*sinf(psi))/IMU_SHADOW_GRAVITY_CMSS,
+                      (n*sinf(psi)-e*cosf(psi))/IMU_SHADOW_GRAVITY_CMSS,1};
+        assert(imuShadowBuild(&scriptedImu,r,raw,1.0f,(int16_t)(heading*10),
+            base+t,base+t-500U,base+t-1000U,true,seq++));
+        posholdShadowCapture(base+t);
+        const uint32_t expectedReceipt=epoch+100000U+(uint32_t)jitter[(epoch/100000U)%5U];
+        if (t>=expectedReceipt) {
+            scriptedGps=fix(base+t,gseq++,(PS_GPS_WEEK_MS-500U+epoch/1000U)%PS_GPS_WEEK_MS);
+            float elapsed=epoch>1000000U?(float)(epoch-1000000U)*1e-6f:0;
+            const float p=.5f*a*elapsed*elapsed,v=a*elapsed;
+            // Independent local meters/degree values near 40N: ~111034.6m, 85393.9m.
+            if (axis==0) {
+                scriptedGps.lat+=(int32_t)lrintf(p/1.110346f);
+                scriptedGps.velN=(int32_t)lrintf(v*10.0f);
+            } else {
+                scriptedGps.lon+=(int32_t)lrintf(p/.853939f);
+                scriptedGps.velE=(int32_t)lrintf(v*10.0f);
+            }
+            gpsValid=true;epoch+=100000U;
+        }
+        if (t>=500000U) setSwitch(true);
+        if (t>=nextPoll) {
+            posholdShadowUpdate(base+t);
+            const uint32_t periods[]={9000,11000,10000};
+            nextPoll+=periods[(nextPoll/1000U)%3U];
+        }
+    }
+    posholdShadowUpdate(base+2000000U);
+    assert(posholdShadowGetDiagnostics(base+2000000U,&d));
+    assert(d.correction.valid && d.gpsAccepted>=17 && d.bins==200);
+    float pos=d.position[axis],vel=d.velocity[axis];
+    closeTo(pos,.5f*a,3.0f);closeTo(vel,a,3.0f);
+    closeTo(d.position[1-axis],0,0.2f);
+    closeTo(d.velocity[1-axis],0,0.2f);
+    assert((axis==0?d.correction.north:d.correction.east)<-0.5f);
+    const int pitch[2][4]={{-1,0,1,0},{0,-1,0,1}};
+    const int roll[2][4]={{0,1,0,-1},{-1,0,1,0}};
+    int ps=pitch[axis][cardinal],rs=roll[axis][cardinal];
+    assert(ps?d.correction.pitch*ps>.5f:fabsf(d.correction.pitch)<.1f);
+    assert(rs?d.correction.roll*rs>.5f:fabsf(d.correction.roll)<.1f);
+    assert(hypotf(d.correction.pitch,d.correction.roll)<=15.001f);
+    printf("PASS drift=%s heading=%.0f pos=%.2fcm vel=%.2fcm/s pitch=%+.2f roll=%+.2f GPS=%u bins=%u\n",
+        axis==0?"N":"E",(double)heading,(double)pos,(double)vel,(double)d.correction.pitch,
+        (double)d.correction.roll,d.gpsAccepted,d.bins);
+    int32_t log[8];posholdShadowReadLog(base+2000000U,log);
+    assert(log[4]&PS_LOG_CORRECTION_VALID);
+    assert(log[4]&PS_LOG_PILOT_ANGLE_VALID);
+    closeTo((float)log[2]*.01f,d.correction.roll,.011f);
+    closeTo((float)log[3]*.01f,d.correction.pitch,.011f);
+    assert(log[5]>=0 && log[5]<=30000);
+    setSwitch(false); // logger immediately masks stale held correction
+    assert(posholdShadowGetDiagnostics(base+2000000U,&d) && !d.correction.valid);
+    posholdShadowReadLog(base+2000000U,log);
+    assert(!(log[4]&PS_LOG_CORRECTION_VALID) && log[2]==0 && log[3]==0);
+    assert(!posholdShadowGetDiagnostics(base+2040000U,&d) && !d.correction.valid);
+}
+
+static void testCoordinates(void)
+{
+    ps_fusion_t f;
+    ps_config_t c=config;c.gpsDelayUs=0;c.declinationEastDeg=90.0f;
+    assert(ps_configure(&f,&c));
+    uint32_t t=1000000,seq=1;
+    gpsNativePvt_t g=fix(t,1,1000);g.lon=1799999999;
+    push(&f,t,seq++,10,0);ps_run(&f,t,&g,false);
+    for (unsigned i=1;i<=50;i++) {
+        push(&f,t+2000*i,seq++,10,0);
+        if (i%5==0) ps_run(&f,t+2000*i,&g,false);
+    }
+    closeTo(f.diag.acceleration[0],0,.001f);
+    closeTo(f.diag.acceleration[1],10,.001f);
+    closeTo(f.diag.headingDeg,90,.001f);
+    t+=100000;
+    g=fix(t,2,1100);g.lat++;g.lon=-1799999998;g.velN=123;g.velE=-456;
+    ps_run(&f,t,&g,false);
+    assert(f.pending);
+    closeTo(f.pendingGps.p[0],1.110346f,.002f);
+    closeTo(f.pendingGps.p[1],3*.853939f,.002f);
+    closeTo(f.pendingGps.v[0],12.3f,.001f);
+    closeTo(f.pendingGps.v[1],-45.6f,.001f);
+    sh_state k;sh_reset(&k);float invalid[2]={fromBits(0x7fc00000U),0};
+    sh_gps observation={.valid=true};
+    assert(!sh_step(&k,0,invalid,true,&observation) && !k.started);
+    printf("PASS declination rotation, centimeter precision, dateline and native Doppler units, fast-math invalid input\n");
+}
+
+static void testTimeouts(void)
+{
+    ps_fusion_t f;
+    assert(ps_configure(&f,&config));
+    uint32_t t=1000000,seq=1;
+    gpsNativePvt_t g=fix(t,1,1000);
+    // First fix anchors local position; a repeated snapshot is not a new observation.
+    for (unsigned i=0;i<=250;i++) {
+        push(&f,t+2000*i,seq++,0,0);
+        if (i%5==0) ps_run(&f,t+2000*i,&g,true);
+        if (i==100) assert(f.estimator.started && f.diag.correction.valid && f.diag.gpsAccepted==1);
+    }
+    assert(!f.estimator.started && !f.diag.correction.valid && f.diag.gpsAccepted==1);
+    g=fix(t+502000,2,1502);
+    push(&f,t+502000,seq++,0,0);ps_run(&f,t+502000,&g,true);
+    for (unsigned i=1;i<=10;i++) {
+        push(&f,t+502000+2000*i,seq++,0,0);
+        if (i%5==0) ps_run(&f,t+502000+2000*i,&g,true);
+    }
+    assert(f.estimator.started && f.diag.gpsAccepted==2);
+    // MAG loss immediately invalidates and prevents old GPS reuse.
+    imuShadowSample_t bad=sample(t+524000,seq++,0,0,0);
+    bad.magCorrectionAvailable=false;
+    ps_push_imu(&f,&bad,bad.attitudeUs);
+    ps_diag_t d;assert(!ps_get_diag(&f,bad.attitudeUs,&d)&&!d.correction.valid);
+    ps_run(&f,bad.attitudeUs,&g,true);
+    assert(!f.estimator.started && f.diag.status==PS_IMU_FAULT);
+    printf("PASS GPS measurement timeout, recovery on fresh epoch, immediate MAG loss invalidation\n");
+}
+
+static void testModeIds(void)
+{
+    const box_t *box=findBoxByPermanentId(58);
+    assert(box && box->boxId==BOXPOSHOLDSHADOW && strcmp(box->boxName,"POSHOLD SHADOW")==0);
+    assert(BOXPOSHOLDSHADOW==32 && BOXUSER4==31 && sizeof(boxBitmask_t)==8);
+    assert(!strcmp(debugModeNames[DEBUG_POSHOLD_SHADOW],"POSHOLD_SHADOW"));
+    modeActivationConditions_SystemArray[0]=(modeActivationCondition_t){
+        .modeId=BOXPOSHOLDSHADOW,.auxChannelIndex=1,.range={60,100}};
+    // Even an invalid linked ARM condition must not be evaluated.
+    modeActivationConditions_SystemArray[1]=(modeActivationCondition_t){
+        .modeId=BOXARM,.linkedTo=BOXPOSHOLDSHADOW};
+    modeActivationConditions_SystemArray[2]=(modeActivationCondition_t){
+        .modeId=BOXPOSHOLDSHADOW,.linkedTo=BOXARM};
+    pinioBoxConfig_t noPins;
+    memset(&noPins,PERMANENT_ID_NONE,sizeof(noPins));pinioBoxInit(&noPins);
+    analyzeModeActivationConditions();
+    rcInput[CONTROL_CHANNEL_COUNT+1]=1500; updateActivatedModes();
+    assert(!IS_RC_MODE_ACTIVE(BOXPOSHOLDSHADOW) && !IS_RC_MODE_ACTIVE(BOXARM));
+    rcInput[CONTROL_CHANNEL_COUNT+1]=1950; updateActivatedModes();
+    assert(IS_RC_MODE_ACTIVE(BOXPOSHOLDSHADOW) && !IS_RC_MODE_ACTIVE(BOXARM));
+    pinioBoxConfig_t pc;
+    memset(&pc,PERMANENT_ID_NONE,sizeof(pc));pc.permanentId[0]=58;
+    pinioBoxInit(&pc);pinioWrites=0;pinioBoxUpdate(1000000);
+    assert(pinioWrites==0);
+    rcInput[CONTROL_CHANNEL_COUNT+1]=1500; updateActivatedModes();
+    assert(!IS_RC_MODE_ACTIVE(BOXPOSHOLDSHADOW));
+    memset(modeActivationConditions_SystemArray,0,sizeof(modeActivationConditions_SystemArray));
+    analyzeModeActivationConditions();setSwitch(false);
+    puts("PASS actual AUX range, permanent ID 58, bit 32, no linked ARM or PINIO output, debug mode name");
+}
+
+static uint32_t gateTime,gateSeq;
+static void gateStep(unsigned ticks)
+{
+    for (unsigned j=0;j<ticks;j++) {
+        for (unsigned i=0;i<5;i++) {
+            gateTime+=2000;scriptedImu=sample(gateTime,++gateSeq,0,0,0);
+            posholdShadowCapture(gateTime);
+        }
+        if (gateTime%100000U==0) scriptedGps=fix(gateTime,scriptedGps.sequence+1,
+            (scriptedGps.iTOW+100U)%PS_GPS_WEEK_MS);
+        posholdShadowUpdate(gateTime);
+    }
+}
+static void testGateAndLog(void)
+{
+    assert(posholdShadowConfigure(&config));
+    gateTime=1000000;gateSeq=1;
+    imuValid=gpsValid=true;rxHealthy=rxChannels=true;failsafeActive=false;
+    flightModeFlags=ANGLE_MODE;cosTilt=1;armingFlags=0;
+    scriptedGps=fix(gateTime,1,1000);
+    scriptedImu=sample(gateTime,gateSeq,0,0,0);posholdShadowCapture(gateTime);
+    setSwitch(true); // switch high at boot is not enough
+    gateStep(30);
+    int32_t log[8];posholdShadowReadLog(gateTime,log);
+    assert(log[4]&PS_LOG_ESTIMATE_VALID);assert(log[4]&PS_LOG_NEED_OFF);
+    assert(!(log[4]&PS_LOG_REQUEST));
+    setSwitch(false);gateStep(1);
+    posholdShadowReadLog(gateTime,log);assert(log[4]&PS_LOG_READY);
+    setSwitch(true);gateStep(1);posholdShadowReadLog(gateTime,log);
+    assert(log[4]&PS_LOG_REQUEST);assert(!(log[4]&PS_LOG_CORRECTION_VALID)); // captures target first tick
+    gateStep(1);posholdShadowReadLog(gateTime,log);
+    assert(log[4]&PS_LOG_CORRECTION_VALID);
+    // Actual level mode math: 50 deg limit, 30% expo, trim +1 roll/-2 pitch.
+    deflection[0]=.6f;deflection[1]=-.4f;
+    posholdShadowReadLog(gateTime,log);
+    closeTo((float)log[0]*.01f,50*(.6f*.7f+.216f*.3f)+1,.011f);
+    closeTo((float)log[1]*.01f,50*(-.4f*.7f-.064f*.3f)-2,.011f);
+    assert(log[4]&PS_LOG_LARGE_STICK);assert(log[4]&PS_LOG_CORRECTION_VALID);
+    flightModeFlags=0;posholdShadowReadLog(gateTime,log);
+    assert(!(log[4]&PS_LOG_PILOT_ANGLE_VALID) && log[0]==0 && log[1]==0);
+    flightModeFlags=ANGLE_MODE;
+    // RX invalid immediately masks log; returning signal with switch high is latched off.
+    rxChannels=false;posholdShadowReadLog(gateTime,log);
+    assert(!(log[4]&PS_LOG_CORRECTION_VALID) && log[3]==0);
+    gateStep(1);rxChannels=true;gateStep(3);posholdShadowReadLog(gateTime,log);
+    assert(log[4]&PS_LOG_NEED_OFF);assert(!(log[4]&PS_LOG_REQUEST));
+    setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);posholdShadowReadLog(gateTime,log);
+    assert(log[4]&PS_LOG_CORRECTION_VALID);
+    // Switched rescue inhibits without modifying resolved flight mode.
+    flightModeFlags=RESCUE_MODE;gateStep(1);posholdShadowReadLog(gateTime,log);
+    assert(log[4]&PS_LOG_CONFLICT);assert(!(log[4]&PS_LOG_CORRECTION_VALID));assert(flightModeFlags==RESCUE_MODE);
+    flightModeFlags=ANGLE_MODE;gateStep(2);posholdShadowReadLog(gateTime,log);assert(log[4]&PS_LOG_NEED_OFF);
+    setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);posholdShadowReadLog(gateTime,log);
+    assert(log[4]&PS_LOG_CORRECTION_VALID);
+    // Loss of GPS during request clears and requires toggle after recovery.
+    gpsValid=false;gateStep(1);posholdShadowReadLog(gateTime,log);
+    assert(log[4]&PS_LOG_NEED_OFF);assert(!(log[4]&PS_LOG_CORRECTION_VALID));
+    gpsValid=true;gateStep(25);posholdShadowReadLog(gateTime,log);
+    assert(log[4]&PS_LOG_ESTIMATE_VALID);assert(!(log[4]&PS_LOG_REQUEST));
+    setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);posholdShadowReadLog(gateTime,log);
+    assert(log[4]&PS_LOG_CORRECTION_VALID);
+    posholdShadowReadLog(gateTime+40000,log);
+    assert(!(log[4]&PS_LOG_ESTIMATE_VALID) && !(log[4]&PS_LOG_CORRECTION_VALID) && log[5]==-1);
+    deflection[0]=deflection[1]=0;
+    puts("PASS boot-high lockout, off/on capture, large-stick annotation, angle target/expo/trim, RX/rescue/GPS lockout and stale log");
+}
+
+int main(void)
+{
+    pidProfile_t profile={0};profile.angle.level_limit=50;profile.angle.level_strength=50;
+    levelingInit(&profile);
+    rates.levelExpo[0]=rates.levelExpo[1]=30;
+    accelerometerConfig_System.accelerometerTrims.values.roll=10;
+    accelerometerConfig_System.accelerometerTrims.values.pitch=-20;
+    testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
+    for (unsigned axis=0;axis<2;axis++) for (unsigned cardinal=0;cardinal<4;cardinal++) testDirection(axis,cardinal);
+    testTimeouts();
+    printf("PASS all fusion regressions; fusion state %zu bytes including replay history\n",sizeof(ps_fusion_t));
+    return 0;
+}

@@ -54,8 +54,10 @@ typedef struct gpsSolutionData_s {
  * Read from cooperative scheduler tasks only, not interrupt context. */
 typedef struct gpsNativePvt_s {
     int32_t lat, lon;             // degrees * 1e7
-    int32_t velN, velE;           // mm/s
-    uint32_t hAcc, sAcc;          // mm, mm/s
+    int32_t velN, velE, velD;     // mm/s, NED (positive down)
+    int32_t hMSL;                // mm above mean sea level
+    uint32_t hAcc, vAcc, sAcc;    // mm, mm, mm/s
+    uint16_t pDOP;               // position dilution of precision * 100
     uint32_t iTOW;                // GPS milliseconds of week
     uint32_t receiptUs;           // local parser completion time
     uint32_t sequence;            // publication counter, wraps
@@ -64,6 +66,10 @@ typedef struct gpsNativePvt_s {
 } gpsNativePvt_t;
 
 bool gpsGetNativePvt(gpsNativePvt_t *out);
+// Diagnostic snapshot: even invalid fix is observable; valid includes freshness.
+// False means no published UBX PVT for the selected provider.
+bool gpsGetNativePvtLog(gpsNativePvt_t *out);
+bool gpsGetNativePvtSequence(uint32_t *sequence);
 
 typedef struct gpsData_s {
     uint32_t errors;                // gps error counter - crc error/lost of data/sync etc..

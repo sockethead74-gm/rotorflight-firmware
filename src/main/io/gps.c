@@ -89,6 +89,7 @@ int16_t nav_takeoff_bearing;
 
 gpsSolutionData_t gpsSol;
 static gpsNativePvt_t nativePvt;
+static bool nativePvtPublished;
 uint32_t GPS_packetCount = 0;
 uint32_t GPS_svInfoReceivedCount = 0; // SV = Space Vehicle, counter increments each time SV info is received.
 uint8_t GPS_update = 0;             // toogle to distinct a GPS position update (directly or via MSP)
@@ -680,9 +681,13 @@ void gpsInitUblox(void)
                             ubloxSetMessageRate(CLASS_NAV, MSG_SVINFO, 5); // set SVINFO MSG rate (every 5 cycles)
                         }
                         break;
-                    case 12:
-                        ubloxSetNavRate(0xC8, 1, 1); // set rate to 5Hz (measurement period: 200ms, navigation rate: 1 cycle)
+                    case 12: {
+                        // Request the configured UBX rate (10 Hz by default).
+                        // Defensive fallback for malformed/legacy settings.
+                        const uint8_t hz = gpsConfig()->update_rate_hz;
+                        ubloxSetNavRate((hz >= 5 && hz <= 10) ? (1000U / hz) : 100U, 1, 1);
                         break;
+                    }
                     case 13:
                         ubloxSetSbas();
                         break;
@@ -962,6 +967,26 @@ bool gpsGetNativePvt(gpsNativePvt_t *out)
         return false;
     }
     *out = nativePvt;
+    return true;
+}
+
+bool gpsGetNativePvtSequence(uint32_t *sequence)
+{
+    if (!sequence || gpsConfig()->provider != GPS_UBLOX || !nativePvtPublished) {
+        return false;
+    }
+    *sequence = nativePvt.sequence;
+    return true;
+}
+
+bool gpsGetNativePvtLog(gpsNativePvt_t *out)
+{
+    if (!out || gpsConfig()->provider != GPS_UBLOX || !nativePvtPublished) {
+        return false;
+    }
+    *out = nativePvt;
+    out->valid = out->valid && gpsIsHealthy() && STATE(GPS_FIX) &&
+        (uint32_t)(micros() - out->receiptUs) <= 500000U;
     return true;
 }
 
@@ -1547,12 +1572,17 @@ static bool UBLOX_parse_gps(void)
         nativePvt.lon = _buffer.pvt.lon;
         nativePvt.velN = _buffer.pvt.velN;
         nativePvt.velE = _buffer.pvt.velE;
+        nativePvt.velD = _buffer.pvt.velD;
+        nativePvt.hMSL = _buffer.pvt.hMSL;
         nativePvt.hAcc = _buffer.pvt.hAcc;
+        nativePvt.vAcc = _buffer.pvt.vAcc;
         nativePvt.sAcc = _buffer.pvt.sAcc;
+        nativePvt.pDOP = _buffer.pvt.pDOP;
         nativePvt.iTOW = _buffer.pvt.time;
         nativePvt.receiptUs = micros();
         nativePvt.numSat = _buffer.pvt.numSV;
         nativePvt.sequence++;
+        nativePvtPublished = true;
         gpsSol.groundSpeed = _buffer.pvt.gSpeed / 10;    // cm/s
         gpsSol.groundCourse = (uint16_t) (_buffer.pvt.headMot / 10000);     // Heading 2D deg * 100000 rescaled to deg * 10
         _new_speed = true;

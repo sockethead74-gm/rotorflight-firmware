@@ -88,6 +88,7 @@ typedef struct {
     uint8_t     gps_set_home_point_once;
     uint8_t     gps_use_3d_speed;
     uint8_t     sbas_integrity;
+    uint8_t     update_rate_hz; // UBX auto-config measurement rate, appended for PG compatibility
 } gpsConfig_t;
 
 PG_DECLARE(gpsConfig_t, gpsConfig);
