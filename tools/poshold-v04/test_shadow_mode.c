@@ -489,13 +489,39 @@ static void testShadowSchedulerCatchUp(void)
     assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
     assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
     assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
-    // A stale state may not start a new request.
-    setSwitch(false); gateStep(1); gateCapture(16); setSwitch(true);
+    // Field failure #2: new switch engagement with fresh IMU backlog but
+    // stale published state. Process queued bins first; capture newest state.
+    setSwitch(false); gateStep(1);
+    assert(posholdShadowGetDiagnostics(gateTime,&before));
+    gateCapture(16); setSwitch(true);
+    posholdShadowReadFusionLog(gateTime,out);
+    assert(!(out[PH_FLAGS]&PH_LOG_ESTIMATE) && !(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
     posholdShadowUpdate(gateTime); posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_REQUEST);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_TARGET);
+    assert(!(out[PH_CTRL_FLAGS]&(PH_CTRL_NEED_OFF|PH_CTRL_VALID)));
+    assert(posholdShadowGetDiagnostics(gateTime,&after) && after.hypotheticalTargetValid);
+    assert(after.tick-before.tick>=3 && after.tick-before.tick<=4 && after.resets==before.resets && !after.correction.valid);
+    assert(gateTime-after.binEndUs<=PS_PERIOD_US);
+    assert(after.hypotheticalTarget[0]==after.position[0] && after.hypotheticalTarget[1]==after.position[1]);
+    gateStep(1);
+    assert(posholdShadowGetDiagnostics(gateTime,&after) && after.hypothetical.valid);
+    // A genuinely stale queue must still reject initial engagement.
+    setSwitch(false); gateStep(1); gateCapture(21); setSwitch(true);
+    posholdShadowUpdate(gateTime); posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
+    assert(!(out[PH_CTRL_FLAGS]&(PH_CTRL_REQUEST|PH_CTRL_VALID)));
+    gateStep(30); posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
+    // A real GPS fault on a fresh engagement must not allow later recapture.
+    setSwitch(false); gateStep(1); gpsValid=false; setSwitch(true); gateStep(1);
+    gpsValid=true; gateStep(30); posholdShadowReadFusionLog(gateTime,out);
     assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
     assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
     assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_REQUEST));
-    puts("PASS 32ms published-state catch-up, immutable target, stale output masking, true backlog/IMU faults and stale activation lockout");
+    puts("PASS 32ms active and initial shadow catch-up, fresh target capture, stale output masking, true backlog/IMU/GPS lockout");
 }
 
 static void testProvisionalAndDelay(void)

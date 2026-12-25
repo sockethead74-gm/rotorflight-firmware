@@ -68,8 +68,8 @@ void posholdShadowCapture(timeUs_t now)
     ps_push_imu(&fusion,valid?&sample:NULL,(uint32_t)now);
 }
 // A stale *published* bin can coexist with fresh, contiguous IMU bins
-// awaiting the cooperative task. Permit catch-up only for an existing
-// provisional/log-only request. The estimator's own backlog, sensor and
+// awaiting the cooperative task. Permit catch-up only for provisional,
+// log-only requests. The estimator's own backlog, sensor and
 // clock guards still apply; the Blackbox freshness limit is unchanged.
 static bool canCatchUpShadow(timeUs_t now)
 {
@@ -87,6 +87,33 @@ void posholdShadowUpdate(timeUs_t now)
     ps_diag_t snapshot;
     const bool estimateBefore=ps_get_diag(&fusion,(uint32_t)now,&snapshot);
     const bool allowed=fusion.config.provisionalDiagnostics ? fusion.config.provisionalControllerLog : fusion.config.referenceConfirmed;
+    gpsNativePvt_t gps;
+    const bool valid=gpsGetNativePvt(&gps);
+    const uint32_t resetsBefore=fusion.diag.resets;
+    // On a new provisional engagement, service the queue with controller OFF.
+    // Capture only from the newest fresh estimate after successful service;
+    // do not capture a stale position from the oldest pending bin.
+    if (allowed && gateSafe(in) && in.sw && gate==READY && fusion.config.provisionalDiagnostics) {
+        const bool eligible=estimateBefore || canCatchUpShadow(now);
+        gate=WAIT_OFF;
+        setRequest(false);
+        ps_run(&fusion,(uint32_t)now,valid?&gps:NULL,false);
+        if (eligible && fusion.diag.resets==resetsBefore &&
+            ps_get_diag(&fusion,(uint32_t)now,&snapshot) && fusion.estimator.started &&
+            !fusion.estimator.engaged) {
+            // First sh_control call captures current target, returns no command.
+            // All output remains hypothetical; no certified control path.
+            (void)sh_control(&fusion.estimator,true,true,snapshot.headingDeg);
+            if (fusion.estimator.engaged) {
+                fusion.diag.hypotheticalTarget[0]=fusion.estimator.target[0];
+                fusion.diag.hypotheticalTarget[1]=fusion.estimator.target[1];
+                fusion.diag.hypotheticalTargetValid=true;
+                gate=REQUESTED;
+                setRequest(true);
+            }
+        }
+        return;
+    }
     if (!allowed || !gateSafe(in)) gate=WAIT_OFF;
     else if (!in.sw) gate=READY;
     else if (gate==READY || gate==REQUESTED) {
@@ -95,9 +122,6 @@ void posholdShadowUpdate(timeUs_t now)
     // Large sticks are deliberately logged, not an override of a shadow-only
     // computation. Pilot already has 100% control. No hidden target recapture.
     setRequest(gate==REQUESTED);
-    gpsNativePvt_t gps;
-    const bool valid=gpsGetNativePvt(&gps);
-    const uint32_t resetsBefore=fusion.diag.resets;
     ps_run(&fusion,(uint32_t)now,valid?&gps:NULL,request);
     if (request && (fusion.diag.resets!=resetsBefore || !ps_get_diag(&fusion,(uint32_t)now,&snapshot))) {
         // Never silently recapture after a sensor/clock fault during a run.
