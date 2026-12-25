@@ -13,7 +13,11 @@
 #include "pg/poshold_shadow.h"
 #include <math.h>
 
-typedef enum { WAIT_OFF, READY, REQUESTED } gate_t;
+typedef enum { WAIT_OFF, READY, REQUESTED, RECOVERING } gate_t;
+#define RECOVERY_HEALTHY_US 500000U
+#define RECOVERY_GPS_FIXES 2U
+static bool recoveryHealthy;
+static uint32_t recoveryStartUs, recoveryGpsAccepted;
 static gate_t gate;
 static ps_fusion_t fusion;
 static bool request;
@@ -57,7 +61,7 @@ void posholdShadowInit(void)
 }
 bool posholdShadowConfigure(const ps_config_t *config)
 {
-    request=false; gate=WAIT_OFF;
+    request=false; gate=WAIT_OFF; recoveryHealthy=false;
     return ps_configure(&fusion,config);
 }
 void posholdShadowCapture(timeUs_t now)
@@ -87,14 +91,28 @@ void posholdShadowUpdate(timeUs_t now)
     const bool newRequest=allowed && gateSafe(in) && in.sw && gate==READY;
     // Publish a complete estimator update before accepting a new request.
     // A queued, fresh bin is not treated as a stale-sensor fault.
-    setRequest(gate==REQUESTED && !newRequest);
+    setRequest(gate==REQUESTED);
     ps_run(&fusion,(uint32_t)now,valid?&gps:NULL,request);
     ps_diag_t snapshot;
     const bool fresh=ps_get_diag(&fusion,(uint32_t)now,&snapshot) &&
-        fusion.diag.resets==resetsBefore;
-    if (newRequest) {
-        gate=WAIT_OFF;
-        if (fresh && fusion.estimator.started && !fusion.estimator.engaged) {
+        fusion.diag.resets==resetsBefore && fusion.estimator.started;
+    if (newRequest || gate==RECOVERING) {
+        // Pilot has deliberately selected hold. A navigation fault may
+        // recover without a switch cycle, unlike RX/failsafe/rescue lockout.
+        bool capture=newRequest && fresh;
+        if (!fresh) recoveryHealthy=false;
+        else if (!newRequest) {
+            if (!recoveryHealthy) {
+                recoveryHealthy=true;
+                recoveryStartUs=(uint32_t)now;
+                recoveryGpsAccepted=snapshot.gpsAccepted;
+            }
+            capture=(uint32_t)((uint32_t)now-recoveryStartUs)>=RECOVERY_HEALTHY_US &&
+                (uint32_t)(snapshot.gpsAccepted-recoveryGpsAccepted)>=RECOVERY_GPS_FIXES;
+        }
+        gate=RECOVERING;
+        if (capture && !fusion.estimator.engaged) {
+            // Start with a new braking anchor, never the pre-fault target/I.
             (void)sh_control(&fusion.estimator,true,true,snapshot.headingDeg);
             if (fusion.estimator.engaged) {
                 if (fusion.config.provisionalDiagnostics) {
@@ -107,10 +125,11 @@ void posholdShadowUpdate(timeUs_t now)
             }
         }
     } else if (request && !fresh) {
-        // RF pilot preference: never auto-recapture after a loss or reset.
-        gate=WAIT_OFF;
+        gate=RECOVERING;
+        recoveryHealthy=false;
         setRequest(false);
     }
+    if (gate!=RECOVERING) recoveryHealthy=false;
 }
 
 bool posholdShadowGetDiagnostics(timeUs_t now,ps_diag_t *out)
@@ -146,6 +165,7 @@ void posholdShadowReadLog(timeUs_t now,int32_t values[8])
     if (in.largeStick) flags|=PS_LOG_LARGE_STICK;
     if (ARMING_FLAG(ARMED)) flags|=PS_LOG_ARMED;
     if (gate==WAIT_OFF || !gateSafe(in)) flags|=PS_LOG_NEED_OFF;
+    if (gate==RECOVERING && in.sw && gateSafe(in)) flags|=PS_LOG_RECOVERING;
     float pilotRoll,pilotPitch;
     if (gateSafe(in) && in.angle && getCosTiltAngle()>0.0f &&
         levelingGetShadowPilotTarget(FD_ROLL,&pilotRoll) &&
@@ -223,6 +243,7 @@ void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT])
     if (in.rx) cf|=PH_CTRL_RX_OK;
     if (in.conflict) cf|=PH_CTRL_CONFLICT;
     if (gate==WAIT_OFF || !gateSafe(in)) cf|=PH_CTRL_NEED_OFF;
+    if (gate==RECOVERING && in.sw && gateSafe(in)) cf|=PH_CTRL_RECOVERING;
     if (gate==READY && gateSafe(in)) cf|=PH_CTRL_READY;
     if (ARMING_FLAG(ARMED)) cf|=PH_CTRL_ARMED;
     if (in.largeStick) cf|=PH_CTRL_LARGE_STICK;

@@ -87,6 +87,26 @@ static float fromBits(uint32_t bits)
     float v; memcpy(&v,&bits,sizeof(v)); return v;
 }
 
+static void testLowG(void)
+{
+    float matrix[3][3]={{1,0,0},{0,1,0},{0,0,1}};
+    float counts[3]={0,0,0};
+    imuShadowSample_t imu;
+    const float values[]={0.0f,0.004f,0.099f,0.1f,1.0f};
+    for (unsigned i=0;i<sizeof(values)/sizeof(values[0]);i++) {
+        counts[2]=values[i];
+        assert(imuShadowBuild(&imu,matrix,counts,1.0f,0,10000,10000,10000,true,i));
+        closeTo(imu.estimatedNeuCmss[2],(values[i]-1)*IMU_SHADOW_GRAVITY_CMSS,.001f);
+    }
+    counts[2]=33;
+    assert(!imuShadowBuild(&imu,matrix,counts,1.0f,0,10000,10000,10000,true,1));
+    counts[2]=24; counts[0]=24;
+    assert(!imuShadowBuild(&imu,matrix,counts,1.0f,0,10000,10000,10000,true,1));
+    counts[0]=fromBits(0x7fc00000U);
+    assert(!imuShadowBuild(&imu,matrix,counts,1.0f,0,10000,10000,10000,true,1));
+    puts("PASS unloaded/free-fall specific force including zero; upper and nonfinite guards retained");
+}
+
 static void testBins(void)
 {
     ps_fusion_t f;
@@ -392,17 +412,17 @@ static void testGateAndLog(void)
     flightModeFlags=ANGLE_MODE;gateStep(2);posholdShadowReadLog(gateTime,log);assert(log[4]&PS_LOG_NEED_OFF);
     setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);posholdShadowReadLog(gateTime,log);
     assert(log[4]&PS_LOG_CORRECTION_VALID);
-    // Loss of GPS during request clears and requires toggle after recovery.
+    // Loss of GPS suppresses corrections; healthy recovery does not require toggle.
     gpsValid=false;gateStep(1);posholdShadowReadLog(gateTime,log);
-    assert(log[4]&PS_LOG_NEED_OFF);assert(!(log[4]&PS_LOG_CORRECTION_VALID));
+    assert(log[4]&PS_LOG_RECOVERING);assert(!(log[4]&(PS_LOG_NEED_OFF|PS_LOG_CORRECTION_VALID)));
     gpsValid=true;gateStep(25);posholdShadowReadLog(gateTime,log);
     assert(log[4]&PS_LOG_ESTIMATE_VALID);assert(!(log[4]&PS_LOG_REQUEST));
-    setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);posholdShadowReadLog(gateTime,log);
-    assert(log[4]&PS_LOG_CORRECTION_VALID);
+    gateStep(55);posholdShadowReadLog(gateTime,log);
+    assert(log[4]&PS_LOG_CORRECTION_VALID);assert(!(log[4]&PS_LOG_RECOVERING));
     posholdShadowReadLog(gateTime+40000,log);
     assert(!(log[4]&PS_LOG_ESTIMATE_VALID) && !(log[4]&PS_LOG_CORRECTION_VALID) && log[5]==-1);
     deflection[0]=deflection[1]=0;
-    puts("PASS boot-high lockout, off/on capture, large-stick annotation, angle target/expo/trim, RX/rescue/GPS lockout and stale log");
+    puts("PASS boot-high lockout, off/on capture, large-stick annotation, angle target/expo/trim, RX/rescue lockout, GPS auto recovery and stale log");
 }
 
 static void testHypotheticalController(void)
@@ -444,8 +464,11 @@ static void testHypotheticalController(void)
     posholdShadowReadFusionLog(gateTime+40000,out); assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
     gpsValid=false; gateStep(1); gpsValid=true; gateStep(25);
     posholdShadowReadFusionLog(gateTime,out); assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
-    assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
-    puts("PASS hypothetical-only controller: switch capture, no certified corrections, immediate masking, RX/stale/GPS lockout");
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_RECOVERING);
+    gateStep(55);posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_VALID);
+    assert(!(out[PH_CTRL_FLAGS]&(PH_CTRL_RECOVERING|PH_CTRL_NEED_OFF)));
+    puts("PASS hypothetical-only controller: switch capture, no certified corrections, immediate masking, RX lockout and GPS recovery");
 }
 
 static void testShadowSchedulerCatchUp(void)
@@ -475,23 +498,27 @@ static void testShadowSchedulerCatchUp(void)
         after.hypotheticalTarget[1]==before.hypotheticalTarget[1]);
     posholdShadowReadFusionLog(gateTime,out);
     assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF) && (out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
-    // True stale queue: oldest pending bin exceeds 30ms even though IMU
-    // has remained live. Must still reset and latch off.
+    // True stale queue: reset, mask, and auto-recover.
     gateCapture(21); posholdShadowUpdate(gateTime);
     assert(!posholdShadowGetDiagnostics(gateTime,&after) && !after.hypothetical.valid);
     assert(after.resets>before.resets);
     gateStep(30); posholdShadowReadFusionLog(gateTime,out);
     assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
-    assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
-    assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
-    setSwitch(false); gateStep(1); setSwitch(true); gateStep(2);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_RECOVERING);
+    assert(!(out[PH_CTRL_FLAGS]&(PH_CTRL_VALID|PH_CTRL_NEED_OFF)));
+    gateStep(50);
     assert(posholdShadowGetDiagnostics(gateTime,&after) && after.hypothetical.valid);
-    // Real missing IMU sample while the switch is held still latches off.
+    // Missing IMU sample while switch held: recovery timer restarts after a repeat fault.
     imuValid=false; gateCapture(1); posholdShadowUpdate(gateTime);
     imuValid=true; gateStep(30); posholdShadowReadFusionLog(gateTime,out);
     assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
-    assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_RECOVERING);
     assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+    imuValid=false;gateStep(1);imuValid=true;gateStep(30);
+    posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_RECOVERING);
+    assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+    gateStep(50);assert(posholdShadowGetDiagnostics(gateTime,&after) && after.hypothetical.valid);
     // Field failure #2: new switch engagement with fresh IMU backlog but
     // stale published state. Process queued bins first; capture newest state.
     setSwitch(false); gateStep(1);
@@ -510,21 +537,43 @@ static void testShadowSchedulerCatchUp(void)
     assert(after.hypotheticalTarget[0]==after.position[0] && after.hypotheticalTarget[1]==after.position[1]);
     gateStep(1);
     assert(posholdShadowGetDiagnostics(gateTime,&after) && after.hypothetical.valid);
-    // A genuinely stale queue must still reject initial engagement.
+    // A genuinely stale queue rejects immediate engagement, not the pilot request.
     setSwitch(false); gateStep(1); gateCapture(21); setSwitch(true);
     posholdShadowUpdate(gateTime); posholdShadowReadFusionLog(gateTime,out);
-    assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_RECOVERING);
     assert(!(out[PH_CTRL_FLAGS]&(PH_CTRL_REQUEST|PH_CTRL_VALID)));
     gateStep(30); posholdShadowReadFusionLog(gateTime,out);
     assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_RECOVERING);
+    // OFF cancels pending recovery.
+    setSwitch(false);gateStep(80);posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_READY);
+    assert(!(out[PH_CTRL_FLAGS]&(PH_CTRL_REQUEST|PH_CTRL_VALID|PH_CTRL_RECOVERING)));
+    // Navigation unavailable at initial request: wait, then capture new target.
+    gpsValid=false;setSwitch(true);gateStep(1);
+    gpsValid=true;gateStep(30);posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_RECOVERING);
+    bool captured=false;
+    for (unsigned k=0;k<60;k++) {
+        gateStep(1);posholdShadowReadFusionLog(gateTime,out);
+        if (out[PH_CTRL_FLAGS]&PH_CTRL_REQUEST) {
+            assert(out[PH_CTRL_FLAGS]&PH_CTRL_BRAKING);
+            assert(out[PH_CTRL_FLAGS]&PH_CTRL_TARGET);
+            assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+            assert(posholdShadowGetDiagnostics(gateTime,&after));
+            assert(after.position[0]==after.hypotheticalTarget[0] &&
+                   after.position[1]==after.hypotheticalTarget[1]);
+            captured=true;break;
+        }
+    }
+    assert(captured);
+    gateStep(1);assert(posholdShadowGetDiagnostics(gateTime,&after) && after.hypothetical.valid);
+    // RX loss during recovery requires a deliberate OFF/ON, even after GPS returns.
+    gpsValid=false;gateStep(1);rxHealthy=false;gateStep(1);
+    rxHealthy=true;gpsValid=true;gateStep(80);posholdShadowReadFusionLog(gateTime,out);
     assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
-    // A real GPS fault on a fresh engagement must not allow later recapture.
-    setSwitch(false); gateStep(1); gpsValid=false; setSwitch(true); gateStep(1);
-    gpsValid=true; gateStep(30); posholdShadowReadFusionLog(gateTime,out);
-    assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
-    assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
-    assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_REQUEST));
-    puts("PASS 32ms active and initial shadow catch-up, fresh target capture, stale output masking, true backlog/IMU/GPS lockout");
+    assert(!(out[PH_CTRL_FLAGS]&(PH_CTRL_REQUEST|PH_CTRL_VALID|PH_CTRL_RECOVERING)));
+    puts("PASS scheduler catch-up, stale queue and repeated IMU/GPS fault recovery, target recapture, switch cancellation, RX lockout");
 }
 
 static void testProvisionalAndDelay(void)
@@ -637,7 +686,7 @@ int main(void)
     rates.levelExpo[0]=rates.levelExpo[1]=30;
     accelerometerConfig_System.accelerometerTrims.values.roll=10;
     accelerometerConfig_System.accelerometerTrims.values.pitch=-20;
-    testBetaflightGpsHold();testBraking();testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
+    testLowG();testBetaflightGpsHold();testBraking();testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
     for (unsigned axis=0;axis<2;axis++) for (unsigned cardinal=0;cardinal<4;cardinal++) testDirection(axis,cardinal);
     testTimeouts();testHypotheticalController();testShadowSchedulerCatchUp();testProvisionalAndDelay();
     printf("PASS all fusion regressions; fusion state %zu bytes without replay history\n",sizeof(ps_fusion_t));

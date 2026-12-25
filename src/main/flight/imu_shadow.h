@@ -82,8 +82,9 @@ static inline bool imuShadowBuild(imuShadowSample_t *out, float matrix[3][3],
         }
         magnitudeSq += aG[axis] * aG[axis];
     }
-    // A zero/stuck vector cannot describe a normal hover. Reject gross errors.
-    if (magnitudeSq < 0.01f || magnitudeSq > 1024.0f) {
+    // Near-zero specific force is valid in unloaded flight/free fall.
+    // Retain only the gross upper bound, independent of AHRS gravity correction.
+    if (magnitudeSq > 1024.0f) {
         return false;
     }
     float earthG[3] = {0.0f, 0.0f, 0.0f};
