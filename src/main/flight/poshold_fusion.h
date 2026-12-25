@@ -24,7 +24,8 @@ typedef struct {
     float declinationEastDeg;
     uint32_t gpsDelayUs; // estimated transport/processing latency, not calibrated automatically
     uint16_t gpsVelocityNoiseCms;
-    bool provisionalDiagnostics; // unconfirmed reference: estimator/logging only; no corrections
+    bool provisionalDiagnostics; // unconfirmed reference: no certified corrections
+    bool provisionalControllerLog; // explicitly allow hypothetical log-only controller
 } ps_config_t;
 typedef struct {
     uint32_t endUs,tick;
@@ -40,6 +41,9 @@ typedef struct {
     float imuAcceleration[2],estimatedAcceleration[2];
     uint32_t imuSampleUs;
     sh_output correction;
+    sh_output hypothetical; // never a certified correction or actuator input
+    float hypotheticalTarget[2];
+    bool hypotheticalTargetValid;
     bool estimateValid;
 } ps_diag_t;
 typedef struct {

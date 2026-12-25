@@ -37,6 +37,7 @@ static void setRequest(bool requested)
     if (!requested && request) {
         (void)sh_control(&fusion.estimator,false,false,0);
         fusion.diag.correction=(sh_output){0};
+        fusion.diag.hypothetical=(sh_output){0}; fusion.diag.hypotheticalTargetValid=false;
     }
     request=requested;
 }
@@ -46,6 +47,7 @@ void posholdShadowInit(void)
     const ps_config_t config={
         .referenceConfirmed=false,
         .provisionalDiagnostics=true,
+        .provisionalControllerLog=true,
         .declinationEastDeg=(float)settings->declination_cdeg*.01f,
         .gpsDelayUs=(uint32_t)settings->gps_delay_ms*1000U,
         .gpsVelocityNoiseCms=settings->gps_velocity_noise_cms
@@ -71,7 +73,8 @@ void posholdShadowUpdate(timeUs_t now)
     const modeInputs_t in=readModeInputs();
     ps_diag_t snapshot;
     const bool estimateBefore=ps_get_diag(&fusion,(uint32_t)now,&snapshot);
-    if (fusion.config.provisionalDiagnostics || !fusion.config.referenceConfirmed || !gateSafe(in)) gate=WAIT_OFF;
+    const bool allowed=fusion.config.provisionalDiagnostics ? fusion.config.provisionalControllerLog : fusion.config.referenceConfirmed;
+    if (!allowed || !gateSafe(in)) gate=WAIT_OFF;
     else if (!in.sw) gate=READY;
     else if (gate==READY || gate==REQUESTED) {
         gate=estimateBefore ? REQUESTED : WAIT_OFF;
@@ -92,7 +95,10 @@ bool posholdShadowGetDiagnostics(timeUs_t now,ps_diag_t *out)
 {
     const bool valid=ps_get_diag(&fusion,(uint32_t)now,out);
     const modeInputs_t in=readModeInputs();
-    if (out && (!request || !in.sw || !gateSafe(in))) out->correction=(sh_output){0};
+    if (out && (!request || !in.sw || !gateSafe(in))) {
+        out->correction=(sh_output){0};
+        out->hypothetical=(sh_output){0}; out->hypotheticalTargetValid=false;
+    }
     return valid;
 }
 void posholdShadowReadLog(timeUs_t now,int32_t values[8])
@@ -186,5 +192,32 @@ void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT])
     values[PH_GPS_REJECTED]=logCount(d.gpsRejected);
     values[PH_RESETS]=logCount(d.resets);
     values[PH_CLOCK_RESIDUAL]=d.gpsClockResidualUs;
+    const modeInputs_t in=readModeInputs();
+    const bool requested=request && in.sw && gateSafe(in);
+    uint32_t cf=0;
+    if (in.sw) cf|=PH_CTRL_SWITCH;
+    if (requested) cf|=PH_CTRL_REQUEST;
+    if (fusion.config.provisionalDiagnostics && fusion.config.provisionalControllerLog) cf|=PH_CTRL_PROVISIONAL;
+    if (in.rx) cf|=PH_CTRL_RX_OK;
+    if (in.conflict) cf|=PH_CTRL_CONFLICT;
+    if (gate==WAIT_OFF || !gateSafe(in)) cf|=PH_CTRL_NEED_OFF;
+    if (gate==READY && gateSafe(in)) cf|=PH_CTRL_READY;
+    if (ARMING_FLAG(ARMED)) cf|=PH_CTRL_ARMED;
+    if (in.largeStick) cf|=PH_CTRL_LARGE_STICK;
+    if (valid && requested && d.hypotheticalTargetValid) {
+        cf|=PH_CTRL_TARGET;
+        values[PH_CTRL_TARGET_N]=milli(d.hypotheticalTarget[0]);
+        values[PH_CTRL_TARGET_E]=milli(d.hypotheticalTarget[1]);
+        if (d.hypothetical.valid && imuShadowFinite(d.hypothetical.roll) &&
+            imuShadowFinite(d.hypothetical.pitch) && imuShadowFinite(d.hypothetical.north) &&
+            imuShadowFinite(d.hypothetical.east)) {
+            cf|=PH_CTRL_VALID;
+            values[PH_CTRL_ROLL]=(int32_t)lrintf(d.hypothetical.roll*100.0f);
+            values[PH_CTRL_PITCH]=(int32_t)lrintf(d.hypothetical.pitch*100.0f);
+            values[PH_CTRL_N]=(int32_t)lrintf(d.hypothetical.north*100.0f);
+            values[PH_CTRL_E]=(int32_t)lrintf(d.hypothetical.east*100.0f);
+        }
+    }
+    values[PH_CTRL_FLAGS]=(int32_t)cf;
 }
 #endif

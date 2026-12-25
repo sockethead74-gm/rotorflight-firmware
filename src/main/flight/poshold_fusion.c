@@ -12,6 +12,7 @@ static void stopTrack(ps_fusion_t *f, ps_status_t why)
     f->haveClock=false; f->haveOrigin=false; f->pending=false;
     f->diag.status=why; f->diag.estimateValid=false;
     f->diag.correction=(sh_output){0};
+    f->diag.hypothetical=(sh_output){0}; f->diag.hypotheticalTargetValid=false;
     memset(f->diag.position,0,sizeof(f->diag.position));
     memset(f->diag.velocity,0,sizeof(f->diag.velocity));
 }
@@ -41,6 +42,7 @@ static void imuFault(ps_fusion_t *f)
     f->readIndex=0; f->count=0; f->coveredUs=0;
     f->weighted[0]=f->weighted[1]=0.0f;
     f->diag.estimateValid=false; f->diag.correction=(sh_output){0};
+    f->diag.hypothetical=(sh_output){0}; f->diag.hypotheticalTargetValid=false;
     f->diag.status=PS_IMU_FAULT;
 }
 
@@ -202,9 +204,12 @@ static void ingestGps(ps_fusion_t *f,const gpsNativePvt_t *g,uint32_t now)
 void ps_run(ps_fusion_t *f,uint32_t now,const gpsNativePvt_t *gps,bool requested)
 {
     if (!f->configured) return;
-    requested=requested && f->config.referenceConfirmed && !f->config.provisionalDiagnostics;
+    const bool hypothetical=requested && f->config.provisionalDiagnostics && f->config.provisionalControllerLog;
+    const bool certified=requested && f->config.referenceConfirmed && !f->config.provisionalDiagnostics;
+    requested=hypothetical || certified;
     if (!requested) {
         f->diag.correction=(sh_output){0};
+        f->diag.hypothetical=(sh_output){0}; f->diag.hypotheticalTargetValid=false;
         if (f->estimator.engaged) (void)sh_control(&f->estimator,false,false,0);
     }
     if (f->imuFault || !f->haveImu || !imuShadowAgeOK(now,f->lastImuUs,PS_IMU_GAP_US)) {
@@ -250,7 +255,12 @@ void ps_run(ps_fusion_t *f,uint32_t now,const gpsNativePvt_t *gps,bool requested
             f->diag.estimatedAcceleration[j]=kalmanGetAcceleration(&h->k[j]);
         }
         f->diag.status=PS_ESTIMATING; f->diag.estimateValid=true;
-        f->diag.correction=sh_control(&f->estimator,requested,true,b.headingDeg);
+        const sh_output calculated=sh_control(&f->estimator,requested,true,b.headingDeg);
+        f->diag.correction=certified?calculated:(sh_output){0};
+        f->diag.hypothetical=hypothetical?calculated:(sh_output){0};
+        f->diag.hypotheticalTargetValid=hypothetical && f->estimator.engaged;
+        if (f->diag.hypotheticalTargetValid)
+            memcpy(f->diag.hypotheticalTarget,f->estimator.target,sizeof(f->diag.hypotheticalTarget));
         if (!f->estimator.started) stopTrack(f,PS_GPS_TIMEOUT);
     }
 }
@@ -260,7 +270,7 @@ bool ps_get_diag(const ps_fusion_t *f,uint32_t now,ps_diag_t *out)
     if (!out) return false;
     *out=f->diag;
     if (!out->estimateValid) {
-        out->correction=(sh_output){0}; return false;
+        out->correction=(sh_output){0}; out->hypothetical=(sh_output){0}; out->hypotheticalTargetValid=false; return false;
     }
     if (!f->configured) out->status=PS_DISABLED;
     else if (f->imuFault || !f->haveImu ||
@@ -268,7 +278,7 @@ bool ps_get_diag(const ps_fusion_t *f,uint32_t now,ps_diag_t *out)
         !imuShadowAgeOK(now,out->binEndUs,PS_MAX_BIN_AGE_US)) out->status=PS_IMU_FAULT;
     else if (!f->haveClock || !imuShadowAgeOK(now,f->epochUs,PS_GPS_MAX_AGE_US)) out->status=PS_GPS_TIMEOUT;
     if (out->status!=PS_ESTIMATING) {
-        out->estimateValid=false; out->correction=(sh_output){0}; return false;
+        out->estimateValid=false; out->correction=(sh_output){0}; out->hypothetical=(sh_output){0}; out->hypotheticalTargetValid=false; return false;
     }
     return true;
 }

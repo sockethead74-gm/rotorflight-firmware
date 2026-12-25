@@ -398,6 +398,49 @@ static void testGateAndLog(void)
     puts("PASS boot-high lockout, off/on capture, large-stick annotation, angle target/expo/trim, RX/rescue/GPS lockout and stale log");
 }
 
+static void testHypotheticalController(void)
+{
+    ps_config_t c=config;
+    c.referenceConfirmed=false; c.provisionalDiagnostics=true; c.provisionalControllerLog=true;
+    assert(posholdShadowConfigure(&c));
+    gateTime=1000000; gateSeq=1;
+    imuValid=gpsValid=rxHealthy=rxChannels=true; failsafeActive=false;
+    flightModeFlags=0; armingFlags=0;
+    scriptedGps=fix(gateTime,1,1000);
+    scriptedImu=sample(gateTime,gateSeq,0,0,0); posholdShadowCapture(gateTime);
+    int32_t out[PH_LOG_COUNT]; ps_diag_t d;
+    setSwitch(true); gateStep(30);
+    posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_FLAGS]&PH_LOG_ESTIMATE);
+    assert((out[PH_CTRL_FLAGS]&(PH_CTRL_PROVISIONAL|PH_CTRL_NEED_OFF))==(PH_CTRL_PROVISIONAL|PH_CTRL_NEED_OFF));
+    assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+    setSwitch(false); gateStep(1); setSwitch(true); gateStep(1);
+    posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_TARGET); assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+    gateStep(1);
+    assert(posholdShadowGetDiagnostics(gateTime,&d) && d.hypothetical.valid && !d.correction.valid);
+    posholdShadowReadFusionLog(gateTime,out);
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_VALID);
+    assert(out[PH_CTRL_TARGET_N]==lrintf(d.hypotheticalTarget[0]*10));
+    assert(out[PH_CTRL_ROLL]==lrintf(d.hypothetical.roll*100));
+    assert(hypotf(d.hypothetical.roll,d.hypothetical.pitch)<=15.001f);
+    int32_t debug[8]; posholdShadowReadLog(gateTime,debug); assert(!(debug[4]&PS_LOG_CORRECTION_VALID));
+    setSwitch(false); posholdShadowReadFusionLog(gateTime,out);
+    assert(!(out[PH_CTRL_FLAGS]&(PH_CTRL_REQUEST|PH_CTRL_TARGET|PH_CTRL_VALID)));
+    assert(out[PH_CTRL_ROLL]==0 && out[PH_CTRL_PITCH]==0);
+    gateStep(1); setSwitch(true); gateStep(2);
+    rxChannels=false; posholdShadowReadFusionLog(gateTime,out);
+    assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+    gateStep(1); rxChannels=true; gateStep(3);
+    posholdShadowReadFusionLog(gateTime,out); assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
+    setSwitch(false); gateStep(1); setSwitch(true); gateStep(2);
+    posholdShadowReadFusionLog(gateTime+40000,out); assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+    gpsValid=false; gateStep(1); gpsValid=true; gateStep(25);
+    posholdShadowReadFusionLog(gateTime,out); assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
+    assert(out[PH_CTRL_FLAGS]&PH_CTRL_NEED_OFF);
+    puts("PASS hypothetical-only controller: switch capture, no certified corrections, immediate masking, RX/stale/GPS lockout");
+}
+
 static void testProvisionalAndDelay(void)
 {
     // Start with first PVT already 64ms old, 100Hz service and 500Hz IMU.
@@ -444,7 +487,7 @@ static void testProvisionalAndDelay(void)
     posholdShadowConfig_System.enabled=0;posholdShadowInit();
     int32_t out[PH_LOG_COUNT];posholdShadowReadFusionLog(0,out);
     assert(!(out[PH_FLAGS] & PH_LOG_CONFIGURED));
-    puts("PASS provisional estimator only, 0/300ms startup/wrap and clock jitter, actual IMU/bin/state log, stale and disabled validity");
+    puts("PASS provisional estimator and logging, 0/300ms startup/wrap and clock jitter, actual IMU/bin/state log, stale and disabled validity");
 }
 
 int main(void)
@@ -456,7 +499,7 @@ int main(void)
     accelerometerConfig_System.accelerometerTrims.values.pitch=-20;
     testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
     for (unsigned axis=0;axis<2;axis++) for (unsigned cardinal=0;cardinal<4;cardinal++) testDirection(axis,cardinal);
-    testTimeouts();testProvisionalAndDelay();
+    testTimeouts();testHypotheticalController();testProvisionalAndDelay();
     printf("PASS all fusion regressions; fusion state %zu bytes including replay history\n",sizeof(ps_fusion_t));
     return 0;
 }
