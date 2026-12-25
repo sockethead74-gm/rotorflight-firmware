@@ -55,7 +55,7 @@ void setGovernorEnabled(bool enabled);
 int getGovernorState(void);
 
 float getGovernorOutput(void);
-bool governorCanArmAtDshotHold(float deadband);
+bool governorCanArmAtThrottleHold(float threshold);
 
 void getGovernorLogData(govLogData_t *data);
 

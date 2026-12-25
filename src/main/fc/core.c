@@ -231,28 +231,19 @@ static bool accNeedsCalibration(void)
 }
 #endif
 
-static float getDshotArmingDeadband(void)
+static bool canArmAtThrottleHold(void)
 {
-#if defined(USE_DSHOT) && defined(USE_MOTOR)
-    // The existing deadband applies only to a non-reversible main motor.
-    if (isMotorProtocolDshot() && getMotorCount() == 1 &&
-        motorConfig()->dev.motorControlMode[0] == MOTOR_CONTROL_UNIDIR) {
-        return MIN(motorConfig()->dshotThrottleDeadband, 200) / 1000.0f;
-    }
-#endif
-    return 0.0f;
-}
-
-static bool canArmAtDshotHold(void)
-{
-#if defined(USE_DSHOT) && defined(USE_MOTOR)
-    const float deadband = getDshotArmingDeadband();
-    return deadband > 0.0f &&
+#ifdef USE_MOTOR
+    const float threshold = MIN(armingConfig()->throttle_threshold, 100) / 1000.0f;
+    // The exception is only for a single non-reversible main motor.
+    return threshold > 0.0f &&
+        isMotorProtocolEnabled() && getMotorCount() == 1 &&
+        motorConfig()->dev.motorControlMode[0] == MOTOR_CONTROL_UNIDIR &&
         rxIsReceivingSignal() && rxAreFlightChannelsValid() &&
         !failsafeIsActive() && !IS_RC_MODE_ACTIVE(BOXFAILSAFE) &&
         !IS_RC_MODE_ACTIVE(BOXGOVBYPASS) &&
-        getThrottleInput() <= deadband &&
-        governorCanArmAtDshotHold(deadband) &&
+        getThrottleInput() <= threshold &&
+        governorCanArmAtThrottleHold(threshold) &&
         !hasMotorOverride(0) && getMotorOutput(0) == 0 &&
         getMotorRawRPMf(0) == 0.0f && getMotorRPM(0) == 0;
 #else
@@ -305,7 +296,7 @@ void updateArmingStatus(void)
             unsetArmingDisabled(ARMING_DISABLED_BOXFAILSAFE);
         }
 
-        if (!isThrottleOff() && !canArmAtDshotHold()) {
+        if (!isThrottleOff() && !canArmAtThrottleHold()) {
             setArmingDisabled(ARMING_DISABLED_THROTTLE);
         } else {
             unsetArmingDisabled(ARMING_DISABLED_THROTTLE);
@@ -538,7 +529,7 @@ void tryArm(void)
 
         // Recheck the special case at the actual arm transition, not just
         // before the optional arming wiggle or DShot beacon delay.
-        if (!isThrottleOff() && !canArmAtDshotHold()) {
+        if (!isThrottleOff() && !canArmAtThrottleHold()) {
             setArmingDisabled(ARMING_DISABLED_THROTTLE);
             return;
         }

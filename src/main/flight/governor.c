@@ -245,9 +245,9 @@ int getGovernorState(void)
     return gov.state;
 }
 
-// Limit the new arm exception to governor configurations whose initial
-// IDLE output cannot exceed the configured DShot motor-stop region.
-bool governorCanArmAtDshotHold(float deadband)
+// Limit the arm exception to governor configurations whose initial IDLE
+// output is compatible with the configured arming throttle threshold.
+bool governorCanArmAtThrottleHold(float threshold)
 {
     if (gov.govMode == GOV_MODE_NONE) {
         return true;
@@ -255,7 +255,7 @@ bool governorCanArmAtDshotHold(float deadband)
     return (gov.govMode == GOV_MODE_DIRECT || gov.govMode == GOV_MODE_ELECTRIC) &&
         gov.state == GOV_STATE_THROTTLE_OFF &&
         (gov.throttleType == GOV_THROTTLE_NORMAL || gov.throttleType == GOV_THROTTLE_SWITCH) &&
-        gov.idleThrottle <= deadband && gov.handoverThrottle > deadband;
+        gov.idleThrottle <= threshold && gov.handoverThrottle > threshold;
 }
 
 float getGovernorOutput(void)

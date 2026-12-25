@@ -45,6 +45,8 @@ typedef struct
     uint8_t   wiggle_strength;              // Swashplate indication amplitude
     uint32_t  wiggle_flags;                 // Wiggle enable flags
 
+    uint8_t   throttle_threshold;          // Additional arming threshold in 0.1% units (0 = disabled)
+
 } armingConfig_t;
 
 PG_DECLARE(armingConfig_t, armingConfig);
