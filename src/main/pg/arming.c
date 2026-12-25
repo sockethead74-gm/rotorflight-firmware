@@ -33,4 +33,5 @@ PG_RESET_TEMPLATE(armingConfig_t, armingConfig,
     .wiggle_frequency = 10,
     .wiggle_strength = 50,
     .wiggle_flags = BIT(WIGGLE_READY) | BIT(WIGGLE_ERROR) | BIT(WIGGLE_FATAL),
+    .throttle_threshold = 0,
 );

@@ -71,6 +71,7 @@
 #include "flight/pid.h"
 #include "flight/imu.h"
 #include "flight/mixer.h"
+#include "flight/motors.h"
 #include "flight/pid.h"
 #include "flight/trainer.h"
 #include "flight/position.h"
@@ -230,6 +231,26 @@ static bool accNeedsCalibration(void)
 }
 #endif
 
+static bool canArmAtThrottleHold(void)
+{
+#ifdef USE_MOTOR
+    const float threshold = MIN(armingConfig()->throttle_threshold, 100) / 1000.0f;
+    // The exception is only for a single non-reversible main motor.
+    return threshold > 0.0f &&
+        isMotorProtocolEnabled() && getMotorCount() == 1 &&
+        motorConfig()->dev.motorControlMode[0] == MOTOR_CONTROL_UNIDIR &&
+        rxIsReceivingSignal() && rxAreFlightChannelsValid() &&
+        !failsafeIsActive() && !IS_RC_MODE_ACTIVE(BOXFAILSAFE) &&
+        !IS_RC_MODE_ACTIVE(BOXGOVBYPASS) &&
+        getThrottleInput() <= threshold &&
+        governorCanArmAtThrottleHold(threshold) &&
+        !hasMotorOverride(0) && getMotorOutput(0) == 0 &&
+        getMotorRawRPMf(0) == 0.0f && getMotorRPM(0) == 0;
+#else
+    return false;
+#endif
+}
+
 void updateArmingStatus(void)
 {
     if (ARMING_FLAG(ARMED))
@@ -275,7 +296,7 @@ void updateArmingStatus(void)
             unsetArmingDisabled(ARMING_DISABLED_BOXFAILSAFE);
         }
 
-        if (!isThrottleOff()) {
+        if (!isThrottleOff() && !canArmAtThrottleHold()) {
             setArmingDisabled(ARMING_DISABLED_THROTTLE);
         } else {
             unsetArmingDisabled(ARMING_DISABLED_THROTTLE);
@@ -506,6 +527,12 @@ void tryArm(void)
         osdSuppressStats(false);
 #endif
 
+        // Recheck the special case at the actual arm transition, not just
+        // before the optional arming wiggle or DShot beacon delay.
+        if (!isThrottleOff() && !canArmAtThrottleHold()) {
+            setArmingDisabled(ARMING_DISABLED_THROTTLE);
+            return;
+        }
         ENABLE_ARMING_FLAG(ARMED);
 
         armingDelayed = ARMING_NOT_DELAYED;

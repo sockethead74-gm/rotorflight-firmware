@@ -104,6 +104,11 @@ float getThrottle(void)
     return rc.throttle;
 }
 
+float getThrottleInput(void)
+{
+    return transition(rcInput[THROTTLE], rc.minThrottle, rc.maxThrottle, 0, 1);
+}
+
 bool isThrottleOff(void)
 {
     return (rcInput[THROTTLE] < rc.offThrottle);
@@ -210,7 +215,7 @@ void updateRcCommands(void)
     }
 
     // Throttle range is 0..1
-    rc.throttle = transition(rcInput[THROTTLE], rc.minThrottle, rc.maxThrottle, 0, 1);
+    rc.throttle = getThrottleInput();
 
     // Legacy throttle command range is -500..500 for compatibility with other channels
     rcCommand[THROTTLE] = rc.throttle * 1000 - 500;

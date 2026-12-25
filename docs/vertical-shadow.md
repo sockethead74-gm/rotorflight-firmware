@@ -71,3 +71,7 @@ The first shadow flight (2026-12-24, Embla, 2300 RPM) detected three activation 
 ## v0.5 zero integral at activation
 
 The recalibrated v0.4 flight (2026-12-24, Embla, 2300 RPM) engaged four times with a healthy estimator. Pilot-command matching seeded I to +/-5 degrees during fast climb/descent, counteracting P braking. Initialize I to zero at activation; normal conditional integration begins the same step. Preserve I on BRAKE-to-HOLD and leave all gains, configuration layout/defaults, estimator, logging, output limits and interlocks unchanged. Shadow only; no actuator connection.
+
+## v0.6 DShot/arming integration
+
+Merge `dshot-deadband` at `cbac687933c4` into `vertical-shadow` without changing the vertical v0.5 controller or estimator. Preserve both independent CLI families, host tests and validated board-default embedding. DShot main-motor deadband and arming-throttle threshold default to disabled (0); the existing branch's motor, RC, arming and governor eligibility changes are imported unchanged. Values are tenths of a percent: `dshot_throttle_deadband` 0–200 and `arming_throttle_threshold` 0–100. Verify arming/motor behavior on the bench with blades removed before flight; the merged firmware has not been flight-tested.
