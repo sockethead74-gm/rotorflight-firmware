@@ -11,6 +11,7 @@
 #include "common/bitarray.h"
 #include "build/debug.h"
 #include "pg/accel.h"
+#include "pg/poshold_shadow.h"
 #include "pg/modes.h"
 #include "io/piniobox.h"
 #include "scheduler/scheduler.h"
@@ -56,7 +57,8 @@ bool gpsGetNativePvt(gpsNativePvt_t *out)
 {
     *out=scriptedGps; return gpsValid;
 }
-static const ps_config_t config={true,0.0f,100000U};
+posholdShadowConfig_t posholdShadowConfig_System;
+static const ps_config_t config={.referenceConfirmed=true,.declinationEastDeg=0.0f,.gpsDelayUs=100000U,.gpsVelocityNoiseCms=45};
 static void closeTo(float a,float b,float tol)
 {
     if (!imuShadowFinite(a)||fabsf(a-b)>tol) {
@@ -396,6 +398,55 @@ static void testGateAndLog(void)
     puts("PASS boot-high lockout, off/on capture, large-stick annotation, angle target/expo/trim, RX/rescue/GPS lockout and stale log");
 }
 
+static void testProvisionalAndDelay(void)
+{
+    // Start with first PVT already 64ms old, 100Hz service and 500Hz IMU.
+    // Exercise 0 and 300ms latency, receipt jitter and uint32 clock wrap.
+    for (unsigned pass=0;pass<2;pass++) {
+        posholdShadowConfig_System=(posholdShadowConfig_t){
+            .enabled=1,.gps_delay_ms=pass?300:0,.gps_velocity_noise_cms=5,.declination_cdeg=0};
+        posholdShadowInit();
+        uint32_t t=UINT32_MAX-600000U;
+        uint32_t seq=1;
+        imuValid=gpsValid=true;
+        setSwitch(true);
+        scriptedGps=fix(t-64000U,100,2000);
+        unsigned epoch=1;
+        const int jitter[]={0,8000,-6000,4000,-8000};
+        uint32_t nextReceipt=t-64000U+100000U+(uint32_t)jitter[1];
+        ps_diag_t d;
+        for (unsigned k=0;k<=1500;k++) {
+            uint32_t now=t+k*2000U;
+            scriptedImu=sample(now,seq++,12.0f,-7.0f,0);
+            posholdShadowCapture(now);
+            if ((int32_t)(now-nextReceipt)>=0) {
+                scriptedGps=fix(now,100+epoch,2000+epoch*100U);
+                ++epoch;
+                nextReceipt=t-64000U+epoch*100000U+(uint32_t)jitter[epoch%5];
+            }
+            if (k%5==0) posholdShadowUpdate(now);
+            if (k==500) setSwitch(false);
+            if (k==505) setSwitch(true);
+        }
+        uint32_t end=t+3000000U;
+        assert(posholdShadowGetDiagnostics(end,&d) && !d.correction.valid);
+        assert(d.gpsRejected==0 && d.resets==0 && d.gpsAccepted>=28);
+        int32_t out[PH_LOG_COUNT];
+        posholdShadowReadFusionLog(end,out);
+        assert((out[PH_FLAGS] & (PH_LOG_ESTIMATE|PH_LOG_IMU|PH_LOG_BIN|PH_LOG_CLOCK|PH_LOG_PROVISIONAL|PH_LOG_CONFIGURED)) ==
+            (PH_LOG_ESTIMATE|PH_LOG_IMU|PH_LOG_BIN|PH_LOG_CLOCK|PH_LOG_PROVISIONAL|PH_LOG_CONFIGURED));
+        assert(out[PH_IMU_N]==120 && out[PH_IMU_E]==-70 && out[PH_ACC_N]==120 && out[PH_ACC_E]==-70);
+        assert(out[PH_IMU_AGE]==0 && out[PH_GPS_AGE]>=0 && out[PH_RESETS]==0);
+        assert(out[PH_POS_N]==lrintf(d.position[0]*10.0f) && out[PH_VEL_N]==lrintf(d.velocity[0]*10.0f));
+        posholdShadowReadFusionLog(end+40000U,out);
+        assert(!(out[PH_FLAGS] & (PH_LOG_ESTIMATE|PH_LOG_IMU|PH_LOG_BIN)) && out[PH_IMU_AGE]==-1);
+    }
+    posholdShadowConfig_System.enabled=0;posholdShadowInit();
+    int32_t out[PH_LOG_COUNT];posholdShadowReadFusionLog(0,out);
+    assert(!(out[PH_FLAGS] & PH_LOG_CONFIGURED));
+    puts("PASS provisional estimator only, 0/300ms startup/wrap and clock jitter, actual IMU/bin/state log, stale and disabled validity");
+}
+
 int main(void)
 {
     pidProfile_t profile={0};profile.angle.level_limit=50;profile.angle.level_strength=50;
@@ -405,7 +456,7 @@ int main(void)
     accelerometerConfig_System.accelerometerTrims.values.pitch=-20;
     testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
     for (unsigned axis=0;axis<2;axis++) for (unsigned cardinal=0;cardinal<4;cardinal++) testDirection(axis,cardinal);
-    testTimeouts();
+    testTimeouts();testProvisionalAndDelay();
     printf("PASS all fusion regressions; fusion state %zu bytes including replay history\n",sizeof(ps_fusion_t));
     return 0;
 }

@@ -75,6 +75,7 @@
 #include "io/serial.h"
 
 #include "pg/blackbox.h"
+#include "pg/poshold_shadow.h"
 #include "pg/motor.h"
 #include "pg/rx.h"
 
@@ -310,6 +311,29 @@ static const blackboxDeltaFieldDefinition_t blackboxMainFields[] =
     {"debug",       6, SIGNED,   .Ipredict = PREDICT(0),       .Iencode = ENCODING(SIGNED_VB),    .Ppredict = PREDICT(PREVIOUS),      .Pencode = ENCODING(SIGNED_VB),  CONDITION(DEBUG)},
     {"debug",       7, SIGNED,   .Ipredict = PREDICT(0),       .Iencode = ENCODING(SIGNED_VB),    .Ppredict = PREDICT(PREVIOUS),      .Pencode = ENCODING(SIGNED_VB),  CONDITION(DEBUG)},
 
+#ifdef POSHOLD_SHADOW_ENABLED
+    {"phPos", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phPos", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phVel", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phVel", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phAcc", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phAcc", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phImuAcc", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phImuAcc", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phEstAcc", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phEstAcc", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phFlags", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phImuSeq", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phImuAgeUs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phBinAgeUs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phGpsAgeUs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phGpsAccepted", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phGpsRejected", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phResets", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phClockResidualUs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phTick", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phGpsSeq", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+#endif
 };
 
 #ifdef USE_GPS
@@ -444,6 +468,9 @@ typedef struct blackboxMainState_s {
     int16_t servo[MAX_SUPPORTED_SERVOS];
 
     int32_t debug[DEBUG_VALUE_COUNT];
+#ifdef POSHOLD_SHADOW_ENABLED
+    int32_t poshold[PH_LOG_COUNT];
+#endif
 
 } blackboxMainState_t;
 
@@ -670,6 +697,12 @@ static bool testBlackboxConditionUncached(FlightLogFieldCondition condition)
     case CONDITION(DEBUG):
         return (debugMode != DEBUG_NONE);
 
+    case CONDITION(POSHOLD):
+#ifdef POSHOLD_SHADOW_ENABLED
+        return isFieldEnabled(FIELD_SELECT(POSHOLD));
+#else
+        return false;
+#endif
     case CONDITION(NOT_EVERY_FRAME):
         return (blackboxPInterval > 1);
 
@@ -729,6 +762,15 @@ static void blackboxSetState(BlackboxState newState)
     }
     blackboxState = newState;
 }
+
+#ifdef POSHOLD_SHADOW_ENABLED
+static void writePosholdFields(const int32_t *current,const int32_t *previous)
+{
+    if (!testBlackboxCondition(CONDITION(POSHOLD))) return;
+    for (unsigned i=0;i<PH_LOG_COUNT;i++)
+        blackboxWriteSignedVB(current[i]-(previous?previous[i]:0));
+}
+#endif
 
 static void writeIntraframe(void)
 {
@@ -874,6 +916,9 @@ static void writeIntraframe(void)
     if (testBlackboxCondition(CONDITION(DEBUG))) {
         blackboxWriteSignedVBArray(blackboxCurrent->debug, DEBUG_VALUE_COUNT);
     }
+#ifdef POSHOLD_SHADOW_ENABLED
+    writePosholdFields(blackboxCurrent->poshold,NULL);
+#endif
 
     //Rotate our history buffers:
 
@@ -1089,6 +1134,9 @@ static void writeInterframe(void)
         CALC_DELTAS(deltas, blackboxCurrent->debug, blackboxPrev->debug, DEBUG_VALUE_COUNT);
         blackboxWriteSignedVBArray(deltas, DEBUG_VALUE_COUNT);
     }
+#ifdef POSHOLD_SHADOW_ENABLED
+    writePosholdFields(blackboxCurrent->poshold,blackboxPrev->poshold);
+#endif
 
     // Rotate our history buffers
     blackboxHistory[2] = blackboxHistory[1];
@@ -1467,6 +1515,9 @@ static void loadMainState(timeUs_t currentTimeUs)
 #ifdef POSHOLD_SHADOW_ENABLED
     // Use existing eight debug fields and the normal I/P frame encoder.
     // This is a read-only copy, never a setpoint or controller update.
+    if (testBlackboxCondition(CONDITION(POSHOLD))) {
+        posholdShadowReadFusionLog(currentTimeUs,blackboxCurrent->poshold);
+    }
     if (debugMode == DEBUG_POSHOLD_SHADOW) {
         posholdShadowReadLog(currentTimeUs, blackboxCurrent->debug);
     }
@@ -1662,6 +1713,12 @@ static bool blackboxWriteSysinfo(void)
         BLACKBOX_PRINT_HEADER_LINE("P interval", "%d",                      blackboxPInterval);
         BLACKBOX_PRINT_HEADER_LINE("P ratio", "%d",                         blackboxIInterval / blackboxPInterval);
         BLACKBOX_PRINT_HEADER_LINE("features", "%d",                        featureConfig()->enabledFeatures);
+#ifdef POSHOLD_SHADOW_ENABLED
+        BLACKBOX_PRINT_HEADER_LINE("poshold_shadow_enable", "%u", posholdShadowConfig()->enabled);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_shadow_gps_delay_ms", "%u", posholdShadowConfig()->gps_delay_ms);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_shadow_gps_vel_noise", "%u", posholdShadowConfig()->gps_velocity_noise_cms);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_shadow_declination", "%d", posholdShadowConfig()->declination_cdeg);
+#endif
         BLACKBOX_PRINT_HEADER_LINE("gyro_scale","0x%x",                     castFloatBytesToInt(1.0f));
 #if defined(USE_ACC)
         BLACKBOX_PRINT_HEADER_LINE("acc_1G", "%u",                          acc.dev.acc_1G);

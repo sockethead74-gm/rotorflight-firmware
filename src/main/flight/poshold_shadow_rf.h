@@ -21,4 +21,19 @@ enum {
 };
 #define PS_LOG_STATUS_SHIFT 16
 void posholdShadowReadLog(timeUs_t now,int32_t values[8]);
+// Dedicated, optional Blackbox fields. Arrays: N,E; mm, mm/s, mm/s^2.
+// Flags low bits: estimate, IMU, bin, GPS clock, provisional, configured;
+// status in bits 16..23. Validity must be checked before interpreting values.
+enum {
+    PH_LOG_ESTIMATE=1U<<0, PH_LOG_IMU=1U<<1, PH_LOG_BIN=1U<<2,
+    PH_LOG_CLOCK=1U<<3, PH_LOG_PROVISIONAL=1U<<4, PH_LOG_CONFIGURED=1U<<5
+};
+enum {
+    PH_POS_N, PH_POS_E, PH_VEL_N, PH_VEL_E, PH_ACC_N, PH_ACC_E,
+    PH_IMU_N, PH_IMU_E, PH_EST_ACC_N, PH_EST_ACC_E,
+    PH_FLAGS, PH_IMU_SEQ, PH_IMU_AGE, PH_BIN_AGE, PH_GPS_AGE,
+    PH_GPS_ACCEPTED, PH_GPS_REJECTED, PH_RESETS, PH_CLOCK_RESIDUAL,
+    PH_TICK, PH_GPS_SEQ, PH_LOG_COUNT
+};
+void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT]);
 #endif

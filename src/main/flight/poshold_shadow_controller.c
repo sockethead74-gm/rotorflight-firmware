@@ -30,17 +30,29 @@ static bool healthy(const sh_history *h)
 bool sh_step(sh_state *s,uint32_t tick,const float a[2],bool imuValid,const sh_gps *gps)
 {
     if (!imuValid || !pair(a) || (s->started && tick-s->now!=1) ||
-        (gps && (!gps->valid || !pair(gps->p) || !pair(gps->v)))) {
+        (gps && (!gps->valid || !pair(gps->p) || !pair(gps->v) ||
+                 !imuShadowFinite(gps->velocityVariance) || gps->velocityVariance<=0.0f))) {
         sh_reset(s); return false;
     }
     if (!s->started) {
         if (!gps || tick-gps->tick>50) return false;
         sh_reset(s);
         s->started=s->haveGps=true;
-        s->now=tick; s->firstTick=tick; s->lastGps=gps->tick;
-        sh_history *h=&s->h[tick%SH_HISTORY]; h->tick=tick;
-        for (int j=0;j<2;j++) kalmanInit(&h->k[j],gps->p[j]+gps->v[j]*(tick-gps->tick)*.01f,
-            gps->v[j],a[j],10000,10000,10000,1500);
+        // Seed history at the measurement epoch, not at receipt. For the
+        // unavailable pre-start IMU intervals assume zero acceleration.
+        // Later delayed observations can now update the seeded history
+        // instead of being discarded until their epoch reaches startup.
+        s->now=tick; s->firstTick=gps->tick; s->lastGps=gps->tick;
+        sh_history *h=&s->h[gps->tick%SH_HISTORY]; h->tick=gps->tick;
+        for (int j=0;j<2;j++) kalmanInit(&h->k[j],gps->p[j],
+            gps->v[j],0.0f,10000,10000,10000,1500);
+        for (uint32_t i=1;i<=tick-gps->tick;i++) {
+            uint32_t t=gps->tick+i;
+            sh_history *next=&s->h[t%SH_HISTORY]; next->tick=t;
+            if (t==tick) memcpy(next->a,a,sizeof(next->a));
+            predict(next,h); h=next;
+            if (!healthy(h)) { sh_reset(s); return false; }
+        }
         if (!healthy(h)) { sh_reset(s); return false; }
         return true;
     }
@@ -53,7 +65,7 @@ bool sh_step(sh_state *s,uint32_t tick,const float a[2],bool imuValid,const sh_g
         sh_history *old=&s->h[gps->tick%SH_HISTORY];
         if (old->tick==gps->tick && (int32_t)(gps->tick-s->firstTick)>=0) {
             for (int j=0;j<2;j++) {
-                kalmanUpdateVelocityToPosition(&old->k[j],gps->v[j],2000);
+                kalmanUpdateVelocityToPosition(&old->k[j],gps->v[j],gps->velocityVariance);
                 kalmanUpdatePosition(&old->k[j],gps->p[j],102400);
             }
             if (!healthy(old)) { sh_reset(s); return false; }

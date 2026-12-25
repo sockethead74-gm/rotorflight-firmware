@@ -55,6 +55,23 @@ int main(void)
     assert(words[7]==0 && words[8]==0 && !gpsHistory.pvtSeen);
     n=0; blackboxConditionCache=0; writeGPSFrame(clockUs);
     assert(n==ARRAYLEN(blackboxGpsGFields)-1); // no explicit time at full frame rate
+    // Test actual shadow-field serializer and its corresponding header metadata.
+    int32_t current[PH_LOG_COUNT],previous[PH_LOG_COUNT];
+    unsigned first=ARRAYLEN(blackboxMainFields)-PH_LOG_COUNT;
+    for (unsigned i=0;i<PH_LOG_COUNT;i++) {
+        const blackboxDeltaFieldDefinition_t *field=&blackboxMainFields[first+i];
+        assert(field->condition==CONDITION(POSHOLD) && field->isSigned==SIGNED);
+        assert(field->Ipredict==PREDICT(0) && field->Ppredict==PREDICT(PREVIOUS));
+        assert(field->Iencode==ENCODING(SIGNED_VB) && field->Pencode==ENCODING(SIGNED_VB));
+        current[i]=(int32_t)(i*100)-500; previous[i]=(int32_t)(i*90)-200;
+    }
+    n=0;blackboxConditionCache=BITLL(CONDITION(POSHOLD));
+    writePosholdFields(current,NULL);assert(n==PH_LOG_COUNT);
+    for(unsigned i=0;i<n;i++) assert(signedField[i] && (int32_t)words[i]==current[i]);
+    n=0;writePosholdFields(current,previous);assert(n==PH_LOG_COUNT);
+    for(unsigned i=0;i<n;i++) assert(signedField[i] && (int32_t)words[i]==current[i]-previous[i]);
+    n=0;blackboxConditionCache=0;writePosholdFields(current,NULL);assert(n==0);
+    puts("PASS optional shadow I/P logger: correct headers, signed values and deltas, field count and disabled path");
     puts("PASS actual Blackbox G frame writer: field count, signedness, raw GPS, compass age, invalid/no PVT, full-rate time omission.");
     return 0;
 }

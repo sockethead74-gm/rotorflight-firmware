@@ -534,8 +534,7 @@ void tasksInit(void)
 #endif
 
 #ifdef POSHOLD_SHADOW_ENABLED
-    // Diagnostic-only and default unconfigured. Explicit confirmed
-    // magnetic reference and a GPS latency estimate are required.
+    // Diagnostic-only provisional reference. No estimator output reaches control.
     posholdShadowInit();
     setTaskEnabled(TASK_POSHOLD_SHADOW, featureIsEnabled(FEATURE_GPS) &&
         sensors(SENSOR_ACC) && acc.sampleRateHz && sensors(SENSOR_MAG));

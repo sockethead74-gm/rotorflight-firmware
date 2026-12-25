@@ -23,6 +23,8 @@ typedef struct {
     bool referenceConfirmed;
     float declinationEastDeg;
     uint32_t gpsDelayUs; // estimated transport/processing latency, not calibrated automatically
+    uint16_t gpsVelocityNoiseCms;
+    bool provisionalDiagnostics; // unconfirmed reference: estimator/logging only; no corrections
 } ps_config_t;
 typedef struct {
     uint32_t endUs,tick;
@@ -35,6 +37,8 @@ typedef struct {
     int32_t gpsClockResidualUs;
     uint32_t bins, gpsAccepted, gpsRejected, resets;
     float acceleration[2],position[2],velocity[2],headingDeg;
+    float imuAcceleration[2],estimatedAcceleration[2];
+    uint32_t imuSampleUs;
     sh_output correction;
     bool estimateValid;
 } ps_diag_t;

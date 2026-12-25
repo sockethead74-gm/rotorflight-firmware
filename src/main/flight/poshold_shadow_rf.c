@@ -10,6 +10,7 @@
 #include "fc/runtime_config.h"
 #include "io/gps.h"
 #include "rx/rx.h"
+#include "pg/poshold_shadow.h"
 #include <math.h>
 
 typedef enum { WAIT_OFF, READY, REQUESTED } gate_t;
@@ -41,22 +42,16 @@ static void setRequest(bool requested)
 }
 void posholdShadowInit(void)
 {
-    // Default OFF; a later explicit confirmed reference and estimated latency
-    // are required. Switch must still be observed OFF before engagement.
-#if defined(POSHOLD_SHADOW_BENCH_REFERENCE_CONFIRMED) && defined(POSHOLD_SHADOW_DECLINATION_CDEG) && defined(POSHOLD_SHADOW_GPS_DELAY_MS)
-    _Static_assert(POSHOLD_SHADOW_GPS_DELAY_MS>=0 && POSHOLD_SHADOW_GPS_DELAY_MS<=300,
-                   "GPS latency estimate must be 0..300ms");
-    _Static_assert(POSHOLD_SHADOW_DECLINATION_CDEG>=-18000 && POSHOLD_SHADOW_DECLINATION_CDEG<=18000,
-                   "declination must be -18000..18000 centidegrees");
+    const posholdShadowConfig_t *settings=posholdShadowConfig();
     const ps_config_t config={
-        .referenceConfirmed=POSHOLD_SHADOW_BENCH_REFERENCE_CONFIRMED==1,
-        .declinationEastDeg=(float)POSHOLD_SHADOW_DECLINATION_CDEG*.01f,
-        .gpsDelayUs=(uint32_t)POSHOLD_SHADOW_GPS_DELAY_MS*1000U
+        .referenceConfirmed=false,
+        .provisionalDiagnostics=true,
+        .declinationEastDeg=(float)settings->declination_cdeg*.01f,
+        .gpsDelayUs=(uint32_t)settings->gps_delay_ms*1000U,
+        .gpsVelocityNoiseCms=settings->gps_velocity_noise_cms
     };
-    (void)posholdShadowConfigure(&config);
-#else
-    (void)posholdShadowConfigure(NULL);
-#endif
+    // This build is diagnostic only, independent of arming or AUX mode.
+    (void)posholdShadowConfigure(settings->enabled==1 ? &config : NULL);
 }
 bool posholdShadowConfigure(const ps_config_t *config)
 {
@@ -76,7 +71,7 @@ void posholdShadowUpdate(timeUs_t now)
     const modeInputs_t in=readModeInputs();
     ps_diag_t snapshot;
     const bool estimateBefore=ps_get_diag(&fusion,(uint32_t)now,&snapshot);
-    if (!gateSafe(in)) gate=WAIT_OFF;
+    if (fusion.config.provisionalDiagnostics || !fusion.config.referenceConfirmed || !gateSafe(in)) gate=WAIT_OFF;
     else if (!in.sw) gate=READY;
     else if (gate==READY || gate==REQUESTED) {
         gate=estimateBefore ? REQUESTED : WAIT_OFF;
@@ -145,5 +140,51 @@ void posholdShadowReadLog(timeUs_t now,int32_t values[8])
         values[7]=(int32_t)lrintf(fmaxf(-100000.0f,fminf(100000.0f,d.velocity[1])));
     }
     values[4]=(int32_t)flags;
+}
+// Fixed range avoids overflow in signed I/P predictors. Internal units are cm.
+static int32_t milli(float x)
+{
+    if (!imuShadowFinite(x)) return 0;
+    return (int32_t)lrintf(fmaxf(-10000000.0f,fminf(10000000.0f,x*10.0f)));
+}
+static int32_t logCount(uint32_t n) { return (int32_t)(n & 0x3fffffffU); }
+
+void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT])
+{
+    for (unsigned i=0;i<PH_LOG_COUNT;i++) values[i]=0;
+    values[PH_IMU_AGE]=values[PH_BIN_AGE]=values[PH_GPS_AGE]=-1;
+    ps_diag_t d;
+    const bool valid=ps_get_diag(&fusion,(uint32_t)now,&d);
+    const bool imu=fusion.configured && fusion.haveImu && !fusion.imuFault &&
+        imuShadowAgeOK((uint32_t)now,d.imuSampleUs,PS_IMU_GAP_US);
+    const bool bin=imu && d.bins>0 && imuShadowAgeOK((uint32_t)now,d.binEndUs,PS_MAX_BIN_AGE_US);
+    const bool clock=fusion.haveClock && imuShadowAgeOK((uint32_t)now,d.gpsEpochUs,PS_GPS_MAX_AGE_US);
+    uint32_t flags=(uint32_t)d.status<<16;
+    if (valid) flags|=PH_LOG_ESTIMATE;
+    if (imu) flags|=PH_LOG_IMU;
+    if (bin) flags|=PH_LOG_BIN;
+    if (clock) flags|=PH_LOG_CLOCK;
+    if (fusion.config.provisionalDiagnostics) flags|=PH_LOG_PROVISIONAL;
+    if (fusion.configured) flags|=PH_LOG_CONFIGURED;
+    for (unsigned j=0;j<2;j++) {
+        if (valid) {
+            values[PH_POS_N+j]=milli(d.position[j]);
+            values[PH_VEL_N+j]=milli(d.velocity[j]);
+            values[PH_EST_ACC_N+j]=milli(d.estimatedAcceleration[j]);
+        }
+        if (bin) values[PH_ACC_N+j]=milli(d.acceleration[j]);
+        if (imu) values[PH_IMU_N+j]=milli(d.imuAcceleration[j]);
+    }
+    values[PH_FLAGS]=(int32_t)flags;
+    if (imu) values[PH_IMU_AGE]=(int32_t)((uint32_t)now-d.imuSampleUs);
+    if (bin) values[PH_BIN_AGE]=(int32_t)((uint32_t)now-d.binEndUs);
+    if (clock) values[PH_GPS_AGE]=(int32_t)((uint32_t)now-d.gpsEpochUs);
+    values[PH_IMU_SEQ]=logCount(d.imuSequence);
+    values[PH_TICK]=logCount(d.tick);
+    values[PH_GPS_SEQ]=logCount(d.gpsSequence);
+    values[PH_GPS_ACCEPTED]=logCount(d.gpsAccepted);
+    values[PH_GPS_REJECTED]=logCount(d.gpsRejected);
+    values[PH_RESETS]=logCount(d.resets);
+    values[PH_CLOCK_RESIDUAL]=d.gpsClockResidualUs;
 }
 #endif

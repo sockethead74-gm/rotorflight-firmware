@@ -91,6 +91,7 @@
 #include "pg/pinio.h"
 #include "pg/piniobox.h"
 #include "pg/position.h"
+#include "pg/poshold_shadow.h"
 #include "pg/rx.h"
 #include "pg/rx_pwm.h"
 #include "pg/rx_spi.h"
@@ -805,6 +806,9 @@ const clivalue_t valueTable[] = {
 #ifdef USE_GPS
     { "blackbox_log_gps",           VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = FLIGHT_LOG_FIELD_SELECT_GPS, PG_BLACKBOX_CONFIG, offsetof(blackboxConfig_t, fields) },
 #endif
+#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
+    { "blackbox_log_poshold",       VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = FLIGHT_LOG_FIELD_SELECT_POSHOLD, PG_BLACKBOX_CONFIG, offsetof(blackboxConfig_t, fields) },
+#endif
     { "blackbox_log_battery",       VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = FLIGHT_LOG_FIELD_SELECT_BATTERY, PG_BLACKBOX_CONFIG, offsetof(blackboxConfig_t, fields) },
     { "blackbox_log_motors",        VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = FLIGHT_LOG_FIELD_SELECT_MOTOR, PG_BLACKBOX_CONFIG, offsetof(blackboxConfig_t, fields) },
     { "blackbox_log_servos",        VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = FLIGHT_LOG_FIELD_SELECT_SERVO, PG_BLACKBOX_CONFIG, offsetof(blackboxConfig_t, fields) },
@@ -1039,6 +1043,13 @@ const clivalue_t valueTable[] = {
     { "wiggle_enable_armed",        VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = WIGGLE_ARMED, PG_ARMING_CONFIG, offsetof(armingConfig_t, wiggle_flags) },
     { "wiggle_enable_error",        VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = WIGGLE_ERROR, PG_ARMING_CONFIG, offsetof(armingConfig_t, wiggle_flags) },
     { "wiggle_enable_fatal",        VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = WIGGLE_FATAL, PG_ARMING_CONFIG, offsetof(armingConfig_t, wiggle_flags) },
+
+#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
+    { "poshold_shadow_enable", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, enabled) },
+    { "poshold_shadow_gps_delay_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 300 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, gps_delay_ms) },
+    { "poshold_shadow_gps_vel_noise", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 100 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, gps_velocity_noise_cms) },
+    { "poshold_shadow_declination", VAR_INT16 | MASTER_VALUE, .config.minmax = { -18000, 18000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, declination_cdeg) },
+#endif
 
 // PG_GPS_CONFIG
 #ifdef USE_GPS

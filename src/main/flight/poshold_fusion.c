@@ -22,7 +22,8 @@ bool ps_configure(ps_fusion_t *f, const ps_config_t *config)
     const ps_config_t c=config ? *config : (ps_config_t){0};
     memset(f,0,sizeof(*f));
     f->config=c;
-    if (!c.referenceConfirmed || !imuShadowFinite(c.declinationEastDeg) ||
+    if ((!c.referenceConfirmed && !c.provisionalDiagnostics) || !imuShadowFinite(c.declinationEastDeg) ||
+        c.gpsVelocityNoiseCms<1U || c.gpsVelocityNoiseCms>100U ||
         fabsf(c.declinationEastDeg)>180.0f || c.gpsDelayUs>300000U) {
         f->diag.status=PS_DISABLED; return false;
     }
@@ -58,11 +59,6 @@ void ps_push_imu(ps_fusion_t *f,const imuShadowSample_t *s,uint32_t nowUs)
         !imuShadowFinite(s->estimatedNeuCmss[0]) || !imuShadowFinite(s->estimatedNeuCmss[1]) ||
         !imuShadowFinite(s->estimatedYawDeg) || s->estimatedYawDeg<0.0f ||
         s->estimatedYawDeg>=360.0f) { imuFault(f); return; }
-    if (!f->haveImu) { anchorImu(f,s); return; }
-    uint32_t remaining=s->attitudeUs-f->lastImuUs;
-    if (s->sequence-f->lastImuSequence!=1U || remaining==0 || remaining>PS_IMU_GAP_US) {
-        imuFault(f); anchorImu(f,s); return;
-    }
     const float n=s->estimatedNeuCmss[0],e=s->estimatedNeuCmss[1];
     const float a[2]={n*f->dc-e*f->ds,n*f->ds+e*f->dc};
     // Gross magnitude guard, well above hover accelerations.
@@ -71,6 +67,14 @@ void ps_push_imu(ps_fusion_t *f,const imuShadowSample_t *s,uint32_t nowUs)
     float heading=s->estimatedYawDeg+f->config.declinationEastDeg;
     if (heading<0.0f) heading+=360.0f;
     if (heading>=360.0f) heading-=360.0f;
+    f->diag.imuSampleUs=s->attitudeUs;
+    f->diag.imuSequence=s->sequence;
+    memcpy(f->diag.imuAcceleration,a,sizeof(a));
+    if (!f->haveImu) { anchorImu(f,s); return; }
+    uint32_t remaining=s->attitudeUs-f->lastImuUs;
+    if (s->sequence-f->lastImuSequence!=1U || remaining==0 || remaining>PS_IMU_GAP_US) {
+        imuFault(f); anchorImu(f,s); return;
+    }
     uint32_t cursor=f->lastImuUs;
     // Each RF ACC average represents the preceding attitude interval.
     // Split that interval across fixed 10ms boundaries, weighting by duration.
@@ -93,7 +97,6 @@ void ps_push_imu(ps_fusion_t *f,const imuShadowSample_t *s,uint32_t nowUs)
         }
     }
     f->lastImuUs=s->attitudeUs; f->lastImuSequence=s->sequence;
-    f->diag.imuSequence=s->sequence;
 }
 
 static bool goodGps(const gpsNativePvt_t *g,uint32_t now)
@@ -129,6 +132,7 @@ static bool makeLocal(ps_fusion_t *f,const gpsNativePvt_t *g,sh_gps *out)
     out->p[0]=(float)((int64_t)g->lat-f->originLat)*f->cmPerLatE7;
     out->p[1]=(float)dlon*f->cmPerLonE7;
     out->v[0]=(float)g->velN*.1f; out->v[1]=(float)g->velE*.1f;
+    out->velocityVariance=(float)f->config.gpsVelocityNoiseCms*f->config.gpsVelocityNoiseCms;
     out->valid=true;
     // Local hover plane only; this is not an innovation/outlier filter.
     return fabsf(out->p[0])<=100000.0f && fabsf(out->p[1])<=100000.0f;
@@ -175,6 +179,9 @@ static void ingestGps(ps_fusion_t *f,const gpsNativePvt_t *g,uint32_t now)
         if (trim< -1000) trim=-1000;
         mapped=predicted+(uint32_t)trim;
     }
+    // Receipt is a causal upper bound. Clock jitter/trim may otherwise
+    // put a low-delay observation in the future and cause a false reset.
+    if ((int32_t)(mapped-g->receiptUs)>0) mapped=g->receiptUs;
     // Never fuse a future or >500 ms old epoch.
     if (!imuShadowAgeOK(now,mapped,PS_GPS_MAX_AGE_US) ||
         !imuShadowAgeOK(g->receiptUs,mapped,PS_GPS_MAX_AGE_US)) {
@@ -195,6 +202,7 @@ static void ingestGps(ps_fusion_t *f,const gpsNativePvt_t *g,uint32_t now)
 void ps_run(ps_fusion_t *f,uint32_t now,const gpsNativePvt_t *gps,bool requested)
 {
     if (!f->configured) return;
+    requested=requested && f->config.referenceConfirmed && !f->config.provisionalDiagnostics;
     if (!requested) {
         f->diag.correction=(sh_output){0};
         if (f->estimator.engaged) (void)sh_control(&f->estimator,false,false,0);
@@ -239,6 +247,7 @@ void ps_run(ps_fusion_t *f,uint32_t now,const gpsNativePvt_t *gps,bool requested
         for (unsigned j=0;j<2;j++) {
             f->diag.position[j]=kalmanGetPosition(&h->k[j]);
             f->diag.velocity[j]=kalmanGetVelocity(&h->k[j]);
+            f->diag.estimatedAcceleration[j]=kalmanGetAcceleration(&h->k[j]);
         }
         f->diag.status=PS_ESTIMATING; f->diag.estimateValid=true;
         f->diag.correction=sh_control(&f->estimator,requested,true,b.headingDeg);
