@@ -20,11 +20,14 @@ void sh_reset(sh_state *s) { memset(s, 0, sizeof(*s)); }
 // Betaflight gain scaling; calculate once, outside the estimator reset state.
 bool sh_make_gains(const sh_tuning_t *t,sh_gains_t *g)
 {
-    if (t->p>200 || t->i>200 || t->d>200 || t->a>200 || t->maxAngle<5 || t->maxAngle>50)
+    if (t->p>200 || t->i>200 || t->d>200 || t->a>200 || t->maxAngle<5 || t->maxAngle>50 ||
+        t->brakeMaxAngle<5 || t->brakeMaxAngle>50 || t->brakeExitSpeed<5 || t->brakeExitSpeed>100 ||
+        t->slewMaxSpeed<50 || t->slewMaxSpeed>2000 || t->slewDeadband>25)
         return false;
     *g=(sh_gains_t){
         .kp=t->p*.004f, .ki=t->i*.00017f, .kd=t->d*.01f,
-        .ka=t->a*.0015f, .maxAngle=t->maxAngle
+        .ka=t->a*.0015f, .maxAngle=t->maxAngle, .brakeMaxAngle=t->brakeMaxAngle,
+        .brakeExitSpeed=t->brakeExitSpeed, .slewMaxSpeed=t->slewMaxSpeed, .slewDeadband=t->slewDeadband*.01f
     };
     // Preserve the upstream default drag coefficient (50), bounded to
     // half of D like Betaflight, including when D is zero.
@@ -82,50 +85,79 @@ bool sh_step(sh_state *s,uint32_t tick,const float a[2],bool imuValid,const sh_g
     if (!healthy(s)) { sh_reset(s); return false; }
     return true;
 }
-sh_output sh_control(sh_state *s,bool requested,bool headingValid,float heading,const sh_gains_t *g)
+// Betaflight xyProcessTransitions / sticksSetTargetVelocity / positionControl.
+// The RF adapter supplies smoothed normalized cyclic in forward/right order.
+// Use the same D velocity-error feedback as upstream D + velocity feedforward;
+// no separate acceleration feedforward gain or second velocity PID.
+sh_output sh_control_stick(sh_state *s,bool requested,bool headingValid,float heading,const sh_gains_t *g,const float stick[2])
 {
     sh_output o={0};
-    if (!requested || !headingValid || !imuShadowFinite(heading) || !s->started) {
-        s->engaged=false; s->braking=false;
-        memset(s->integral,0,sizeof(s->integral)); return o;
+    if (!requested || !headingValid || !imuShadowFinite(heading) || !s->started || !pair(stick)) {
+        s->engaged=s->braking=s->slewing=false;
+        memset(s->integral,0,sizeof(s->integral));
+        memset(s->virtualError,0,sizeof(s->virtualError));
+        memset(s->targetVelocity,0,sizeof(s->targetVelocity));
+        return o;
     }
     const float v[2]={s->k[0].x[1],s->k[1].x[1]};
     const float speed=hypotf(v[0],v[1]);
-    if (!imuShadowFinite(speed)) { sh_reset(s); return o; }
+    const float stickMagnitude=hypotf(stick[0],stick[1]);
+    if (!imuShadowFinite(speed) || !imuShadowFinite(stickMagnitude)) { sh_reset(s); return o; }
+    const float psi=heading*.01745329252f, c=cosf(psi), sn=sinf(psi);
+    const bool active=stickMagnitude>g->slewDeadband;
     if (!s->engaged) {
         for (int j=0;j<2;j++) s->target[j]=s->k[j].x[0];
-        // Betaflight setBrakingMode, default stopThreshold=10%.
-        s->braking=true; s->brakingTicks=0;
-        s->brakingExitSpeed=fmaxf(1.0f,speed*.1f);
-        for (int j=0;j<2;j++) s->brakingEntryDirection[j]=speed>1.0f?v[j]/speed:0.0f;
-        s->engaged=true; return o;
+        s->braking=!active && speed>g->brakeExitSpeed;
+        s->engaged=true;
+        // Preserve one-bin capture before publishing authority.
+        if (!active) return o;
     }
-    const bool freeze=s->braking;
+    if (active) {
+        if (!s->slewing) memset(s->virtualError,0,sizeof(s->virtualError));
+        s->slewing=true; s->braking=false;
+        const float scale=g->slewMaxSpeed*(fminf(stickMagnitude,1.0f)-g->slewDeadband)/
+            ((1.0f-g->slewDeadband)*stickMagnitude);
+        s->targetVelocity[0]=scale*(stick[0]*c-stick[1]*sn);
+        s->targetVelocity[1]=scale*(stick[0]*sn+stick[1]*c);
+    } else {
+        if (s->slewing) { s->slewing=false; s->braking=true; }
+        s->targetVelocity[0]=s->targetVelocity[1]=0;
+    }
+    const bool freeze=s->braking || s->slewing;
     if (freeze) {
-        // Betaflight xyBrakingUpdate: moving position anchor, frozen I,
-        // capture stopped point on stop, reversal, or 1.2 s timeout.
         for (int j=0;j<2;j++) s->target[j]=s->k[j].x[0];
-        const float along=v[0]*s->brakingEntryDirection[0]+v[1]*s->brakingEntryDirection[1];
-        if (speed<s->brakingExitSpeed || along<0.0f || ++s->brakingTicks>=120) s->braking=false;
+        // Capture the actual stopping point, not a timer or one-axis reversal.
+        if (s->braking && speed<=g->brakeExitSpeed) s->braking=false;
     }
-    // Betaflight positionControl, settled hold / brake subset, zero
-    // target velocity (no F term). Retain RF vector saturation and
-    // integration freeze at the configured shadow tilt limit.
-    float q[2],next[2];
+    const float limit=s->braking?g->brakeMaxAngle:g->maxAngle;
+    float q[2],next[2],nextVirtual[2];
     for (int j=0;j<2;j++) {
-        const float e=clamp(s->target[j]-s->k[j].x[0],2000);
+        const float velocityError=s->targetVelocity[j]-v[j];
+        nextVirtual[j]=s->slewing?clamp(s->virtualError[j]+velocityError*.01f,2000):0;
+        const float e=s->slewing?nextVirtual[j]:clamp(s->target[j]-s->k[j].x[0],2000);
         next[j]=freeze?s->integral[j]:clamp(s->integral[j]+e*.01f,2000);
-        q[j]=e*g->kp+next[j]*g->ki-v[j]*g->kd*(1+fabsf(v[j])*.0005f)+v[j]*g->drag-s->k[j].x[2]*g->ka;
+        q[j]=e*g->kp+next[j]*g->ki+velocityError*g->kd*(1+fabsf(v[j])*.0005f)+v[j]*g->drag-s->k[j].x[2]*g->ka;
     }
     if (!pair(q)) { sh_reset(s); return o; }
-    float mag=hypotf(q[0],q[1]);
+    const float mag=hypotf(q[0],q[1]);
     if (!imuShadowFinite(mag)) { sh_reset(s); return o; }
-    if (mag<=g->maxAngle) memcpy(s->integral,next,sizeof(next));
-    else { q[0]*=g->maxAngle/mag; q[1]*=g->maxAngle/mag; }
-    float psi=heading*.01745329252f;
+    if (mag<=limit) {
+        memcpy(s->integral,next,sizeof(next));
+        memcpy(s->virtualError,nextVirtual,sizeof(nextVirtual));
+    } else {
+        // Allow virtual distance error to unwind even under vector saturation.
+        for (int j=0;j<2;j++)
+            if (fabsf(nextVirtual[j])<fabsf(s->virtualError[j])) s->virtualError[j]=nextVirtual[j];
+        q[0]*=limit/mag; q[1]*=limit/mag;
+    }
     o.north=q[0]; o.east=q[1];
-    o.pitch=q[0]*cosf(psi)+q[1]*sinf(psi);
-    o.roll=-q[0]*sinf(psi)+q[1]*cosf(psi);
+    o.pitch=q[0]*c+q[1]*sn;
+    o.roll=-q[0]*sn+q[1]*c;
     o.valid=true; return o;
+}
+sh_output sh_control(sh_state *s,bool requested,bool headingValid,float heading,const sh_gains_t *g)
+{
+    const float zero[2]={0,0};
+    return sh_control_stick(s,requested,headingValid,heading,g,zero);
 }
 #endif

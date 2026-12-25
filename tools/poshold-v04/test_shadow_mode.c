@@ -66,7 +66,7 @@ bool gpsGetNativePvt(gpsNativePvt_t *out)
 }
 extern const posholdShadowConfig_t pgResetTemplate_posholdShadowConfig;
 static const ps_config_t config={.referenceConfirmed=true,.declinationEastDeg=0.0f,.gpsDelayUs=100000U,.gpsVelocityNoiseCms=45,
-    .tuning={.p=30,.i=30,.d=30,.a=30,.maxAngle=15}};
+    .tuning={.p=30,.i=30,.d=30,.a=30,.maxAngle=15,.brakeMaxAngle=45,.brakeExitSpeed=20,.slewMaxSpeed=650,.slewDeadband=2}};
 static void closeTo(float a,float b,float tol)
 {
     if (!imuShadowFinite(a)||fabsf(a-b)>tol) {
@@ -331,7 +331,7 @@ static void testTimeouts(void)
 static void testModeIds(void)
 {
     const box_t *box=findBoxByPermanentId(58);
-    assert(box && box->boxId==BOXPOSHOLDSHADOW && strcmp(box->boxName,"POSHOLD SHADOW")==0);
+    assert(box && box->boxId==BOXPOSHOLDSHADOW && strcmp(box->boxName,"GPS POSITION HOLD")==0);
     assert(BOXPOSHOLDSHADOW==32 && BOXUSER4==31 && sizeof(boxBitmask_t)==8);
     assert(!strcmp(debugModeNames[DEBUG_POSHOLD_SHADOW],"POSHOLD_SHADOW"));
     modeActivationConditions_SystemArray[0]=(modeActivationCondition_t){
@@ -565,7 +565,7 @@ static void testShadowSchedulerCatchUp(void)
     for (unsigned k=0;k<60;k++) {
         gateStep(1);posholdShadowReadFusionLog(gateTime,out);
         if (out[PH_CTRL_FLAGS]&PH_CTRL_REQUEST) {
-            assert(out[PH_CTRL_FLAGS]&PH_CTRL_BRAKING);
+            assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_SLEWING));
             assert(out[PH_CTRL_FLAGS]&PH_CTRL_TARGET);
             assert(!(out[PH_CTRL_FLAGS]&PH_CTRL_VALID));
             assert(posholdShadowGetDiagnostics(gateTime,&after));
@@ -590,8 +590,8 @@ static void testProvisionalAndDelay(void)
     // Exercise 0 and 300ms latency, receipt jitter and uint32 clock wrap.
     for (unsigned pass=0;pass<2;pass++) {
         posholdShadowConfig_System=(posholdShadowConfig_t){
-            .enabled=1,.gps_delay_ms=pass?300:0,.gps_velocity_noise_cms=5,.declination_cdeg=0,
-            .position_p=30,.position_i=30,.position_d=30,.position_a=30,.max_angle=25};
+            .gps_delay_ms=pass?300:0,.gps_velocity_noise_cms=5,.declination_cdeg=0,
+            .position_p=30,.position_i=30,.position_d=30,.position_a=30,.max_angle=25,.brake_max_angle=45,.brake_exit_speed=20,.slew_max_speed=650,.slew_deadband=2};
         posholdShadowInit();
         uint32_t t=UINT32_MAX-600000U;
         uint32_t seq=1;
@@ -628,7 +628,7 @@ static void testProvisionalAndDelay(void)
         posholdShadowReadFusionLog(end+40000U,out);
         assert(!(out[PH_FLAGS] & (PH_LOG_ESTIMATE|PH_LOG_IMU|PH_LOG_BIN)) && out[PH_IMU_AGE]==-1);
     }
-    posholdShadowConfig_System.enabled=0;posholdShadowInit();
+    assert(!posholdShadowConfigure(NULL));
     int32_t out[PH_LOG_COUNT];posholdShadowReadFusionLog(0,out);
     assert(!(out[PH_FLAGS] & PH_LOG_CONFIGURED));
     puts("PASS provisional estimator and logging, 0/300ms startup/wrap and clock jitter, actual IMU/bin/state log, stale and disabled validity");
@@ -677,17 +677,50 @@ static void testBraking(void)
     (void)sh_control(&s,false,false,0,&gains);
     s.k[0].x[1]=100;
     (void)sh_control(&s,true,true,0,&gains);
-    s.k[0].x[1]=-20;
-    assert(sh_control(&s,true,true,0,&gains).valid && !s.braking);
-    (void)sh_control(&s,false,false,0,&gains);
-    s.k[0].x[1]=100;
-    (void)sh_control(&s,true,true,0,&gains);
-    for (unsigned i=0;i<119;i++) {
+    s.k[0].x[1]=-30;
+    assert(sh_control(&s,true,true,0,&gains).valid && s.braking);
+    for (unsigned i=0;i<250;i++) {
+        s.k[0].x[1]=300;
         assert(sh_control(&s,true,true,0,&gains).valid && s.braking);
     }
+    o=sh_control(&s,true,true,0,&gains);
+    closeTo(hypotf(o.north,o.east),45,.0001f);
+    s.k[0].x[1]=0;s.k[1].x[1]=30;
+    assert(sh_control(&s,true,true,0,&gains).valid && s.braking);
+    s.k[1].x[1]=19;
     assert(sh_control(&s,true,true,0,&gains).valid && !s.braking);
     (void)sh_control(&s,false,false,0,&gains);assert(!s.engaged && !s.braking);
-    puts("PASS Betaflight braking: frozen I, moving anchor, stop/reversal/1.2s timeout, settled hold and switch release");
+    puts("PASS braking: fixed total speed, independent cap, no timeout or reversal exit, moving anchor");
+
+}
+static void testSlew(void)
+{
+    sh_state s; sh_reset(&s); s.started=true;
+    sh_gains_t g; assert(sh_make_gains(&config.tuning,&g));
+    const float forward[2]={1,0}, right[2]={0,1}, diagonal[2]={1,1}, zero[2]={0,0}, dead[2]={.01f,0};
+    assert(!sh_control_stick(&s,true,true,0,&g,dead).valid && !s.slewing);
+    sh_output o=sh_control_stick(&s,true,true,0,&g,forward);
+    assert(o.valid && s.slewing && o.north>0 && !s.braking);
+    closeTo(s.targetVelocity[0],650,.01f);
+    closeTo(s.targetVelocity[1],0,.01f);
+    o=sh_control_stick(&s,true,true,90,&g,forward);
+    closeTo(s.targetVelocity[0],0,.01f);
+    closeTo(s.targetVelocity[1],650,.01f);
+    o=sh_control_stick(&s,true,true,90,&g,right);
+    closeTo(s.targetVelocity[0],-650,.01f);
+    o=sh_control_stick(&s,true,true,0,&g,diagonal);
+    closeTo(hypotf(s.targetVelocity[0],s.targetVelocity[1]),650,.01f);
+    s.k[0].x[1]=100;s.integral[0]=20;
+    o=sh_control_stick(&s,true,true,0,&g,zero);
+    assert(o.valid && s.braking && !s.slewing && o.north<0 && s.integral[0]==20);
+    o=sh_control_stick(&s,true,true,0,&g,right);
+    assert(o.valid && s.slewing && !s.braking);
+    s.k[0].x[1]=10;s.k[0].x[0]=123;
+    o=sh_control_stick(&s,true,true,0,&g,zero);
+    assert(o.valid && !s.braking && !s.slewing && s.target[0]==123);
+    (void)sh_control_stick(&s,false,true,0,&g,forward);
+    assert(!s.engaged && !s.slewing && !s.braking);
+    puts("PASS slew: heading rotation, vector speed cap, deadband, brake/hold transitions, frozen I");
 }
 static void testTuning(void)
 {
@@ -696,16 +729,16 @@ static void testTuning(void)
     _Static_assert(offsetof(posholdShadowConfig_t,position_p)==8,"legacy PG layout changed");
     _Static_assert(offsetof(posholdShadowConfig_t,bench_enable)==14,"old PG padding must not enable bench");
     assert(pgResetTemplate_posholdShadowConfig.bench_enable==0);
-    _Static_assert(offsetof(posholdShadowConfig_t,flight_enable)==16,"v0.8 padding must not enable flight");
-    assert(pgResetTemplate_posholdShadowConfig.flight_enable==0);
-    const posholdShadowConfig_t legacy={.enabled=1,.gps_delay_ms=123,
+    _Static_assert(offsetof(posholdShadowConfig_t,reserved_flight_enable)==16,"v0.8 padding must not enable flight");
+    _Static_assert(offsetof(posholdShadowConfig_t,brake_max_angle)==18,"legacy v0.9 PG prefix");
+    const posholdShadowConfig_t legacy={.gps_delay_ms=123,
         .gps_velocity_noise_cms=17,.declination_cdeg=-345};
     posholdShadowConfig_t cfg=pgResetTemplate_posholdShadowConfig;
     memcpy(&cfg,&legacy,offsetof(posholdShadowConfig_t,position_p));
-    assert(cfg.enabled==1 && cfg.gps_delay_ms==123 && cfg.gps_velocity_noise_cms==17 &&
+    assert(cfg.gps_delay_ms==123 && cfg.gps_velocity_noise_cms==17 &&
         cfg.declination_cdeg==-345 && cfg.position_p==30 && cfg.position_i==30 &&
-        cfg.position_d==30 && cfg.position_a==30 && cfg.max_angle==25);
-    sh_tuning_t t={.p=30,.i=30,.d=30,.a=30,.maxAngle=25};
+        cfg.position_d==10 && cfg.position_a==10 && cfg.max_angle==25);
+    sh_tuning_t t={.p=30,.i=30,.d=30,.a=30,.maxAngle=25,.brakeMaxAngle=45,.brakeExitSpeed=20,.slewMaxSpeed=650,.slewDeadband=2};
     sh_gains_t g;
     assert(sh_make_gains(&t,&g));
     closeTo(g.kp,.12f,.000001f);closeTo(g.ki,.0051f,.000001f);
@@ -719,19 +752,19 @@ static void testTuning(void)
     o=sh_control(&s,true,true,90,&g);
     closeTo(hypotf(o.pitch,o.roll),15,.0001f);
     // Each slider independently controls its corresponding term.
-    t=(sh_tuning_t){.p=15,.maxAngle=25};assert(sh_make_gains(&t,&g));
+    t=(sh_tuning_t){.p=15,.maxAngle=25,.brakeMaxAngle=45,.brakeExitSpeed=20,.slewMaxSpeed=650,.slewDeadband=2};assert(sh_make_gains(&t,&g));
     sh_reset(&s);s.started=s.engaged=true;s.target[0]=100;
     closeTo(sh_control(&s,true,true,0,&g).north,6,.0001f);
-    t=(sh_tuning_t){.i=30,.maxAngle=25};assert(sh_make_gains(&t,&g));
+    t=(sh_tuning_t){.i=30,.maxAngle=25,.brakeMaxAngle=45,.brakeExitSpeed=20,.slewMaxSpeed=650,.slewDeadband=2};assert(sh_make_gains(&t,&g));
     s.integral[0]=99;
     closeTo(sh_control(&s,true,true,0,&g).north,.51f,.0001f);
-    t=(sh_tuning_t){.d=15,.maxAngle=25};assert(sh_make_gains(&t,&g));
+    t=(sh_tuning_t){.d=15,.maxAngle=25,.brakeMaxAngle=45,.brakeExitSpeed=20,.slewMaxSpeed=650,.slewDeadband=2};assert(sh_make_gains(&t,&g));
     s.k[0].x[1]=100;
     closeTo(sh_control(&s,true,true,0,&g).north,-14.75f,.0001f);
-    t=(sh_tuning_t){.a=15,.maxAngle=25};assert(sh_make_gains(&t,&g));
+    t=(sh_tuning_t){.a=15,.maxAngle=25,.brakeMaxAngle=45,.brakeExitSpeed=20,.slewMaxSpeed=650,.slewDeadband=2};assert(sh_make_gains(&t,&g));
     s.k[0].x[2]=100;
     closeTo(sh_control(&s,true,true,0,&g).north,-2.25f,.0001f);
-    t=(sh_tuning_t){.d=1,.maxAngle=25};assert(sh_make_gains(&t,&g));
+    t=(sh_tuning_t){.d=1,.maxAngle=25,.brakeMaxAngle=45,.brakeExitSpeed=20,.slewMaxSpeed=650,.slewDeadband=2};assert(sh_make_gains(&t,&g));
     closeTo(g.drag,.005f,.000001f);
     t.d=0;assert(sh_make_gains(&t,&g));closeTo(g.drag,0,0);
     o=sh_control(&s,true,true,0,&g);assert(o.valid&&o.north==0&&o.east==0);
@@ -753,6 +786,7 @@ static void testTuningAdapter(void)
         posholdShadowConfig_System.position_d=pass?30:0;
         posholdShadowConfig_System.position_a=0;
         posholdShadowConfig_System.max_angle=7;
+        posholdShadowConfig_System.brake_max_angle=7;
         posholdShadowInit();
         gateTime=1000000;gateSeq=1;
         imuValid=gpsValid=rxHealthy=rxChannels=true;failsafeActive=false;
@@ -831,21 +865,26 @@ static void testBenchAdapter(void)
     assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
     setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
     assert(posholdGetControlAngles(gateTime,&roll,&pitch));
-    deflection[0]=.6f;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
-    deflection[0]=0;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
+    deflection[0]=.6f;gateStep(2);testMicros=gateTime;
+    assert(posholdGetControlAngles(gateTime,&roll,&pitch));
+    posholdShadowReadFusionLog(gateTime,log);assert(log[PH_CTRL_FLAGS]&PH_CTRL_SLEWING);
+    deflection[0]=0;gateStep(2);testMicros=gateTime;
+    assert(posholdGetControlAngles(gateTime,&roll,&pitch));
     // v0.9: separately enabled armed path, no transfer with switch high,
     // stock full airborne leveling gain, immediate release and no re-engagement
     // after disarm or spool loss without a new switch cycle.
-    posholdShadowConfig_System.flight_enable=1;
     armingFlags=ARMED;testAirborne=testSpooled=true;
     assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
     setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
     assert(posholdGetControlAngles(gateTime,&roll,&pitch));
+    flightModeFlags=0;assert(posholdShouldForceAngle(gateTime));
+    flightModeFlags=ANGLE_MODE;
     closeTo(angleModeApply(FD_ROLL,0),(roll-2)*5,.001f);
     closeTo(angleModeApply(FD_PITCH,0),(pitch+3)*5,.001f);
     posholdShadowReadFusionLog(gateTime,log);
     assert((log[PH_CTRL_FLAGS]&PH_CTRL_FLIGHT_APPLIED) && !(log[PH_CTRL_FLAGS]&PH_CTRL_BENCH_APPLIED));
     setSwitch(false);
+    assert(!posholdShouldForceAngle(gateTime));
     closeTo(angleModeApply(FD_PITCH,0),15,.001f);
     gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
     assert(posholdGetControlAngles(gateTime,&roll,&pitch));
@@ -856,11 +895,10 @@ static void testBenchAdapter(void)
     armingFlags=0;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
     armingFlags=ARMED;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
     armingFlags=0;testAirborne=testSpooled=false;
-    posholdShadowConfig_System.flight_enable=0;
-    puts("PASS v0.9 explicit armed opt-in, stock airborne gain, active flag, release, spool loss and arm-transition lockout");
+    puts("PASS v0.10 automatic angle request, AUX-only armed authority, stock airborne gain, active flag, release, spool loss and arm-transition lockout");
     posholdShadowConfig_System.bench_enable=0;setSwitch(false);
     attitude=(attitudeEulerAngles_t){0};
-    puts("PASS v0.8 real Angle Mode injection, trim, stock ground gain, yaw pass-through, opt-in, release, armed/RX/age/stick lockout");
+    puts("PASS v0.8 real Angle Mode injection, trim, stock ground gain, yaw pass-through, opt-in, release, armed/RX/age lockout and stick slew");
 }
 
 int main(void)
@@ -870,7 +908,7 @@ int main(void)
     rates.levelExpo[0]=rates.levelExpo[1]=30;
     accelerometerConfig_System.accelerometerTrims.values.roll=10;
     accelerometerConfig_System.accelerometerTrims.values.pitch=-20;
-    testTuning();testTuningAdapter();testLowG();testBetaflightGpsHold();testBraking();testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
+    testTuning();testTuningAdapter();testLowG();testBetaflightGpsHold();testBraking();testSlew();testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
     for (unsigned axis=0;axis<2;axis++) for (unsigned cardinal=0;cardinal<4;cardinal++) testDirection(axis,cardinal);
     testTimeouts();testHypotheticalController();testShadowSchedulerCatchUp();testProvisionalAndDelay();
     testBenchAdapter();

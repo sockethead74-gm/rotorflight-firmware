@@ -12,6 +12,7 @@ bool posholdShadowUpdateCheck(timeUs_t now,timeDelta_t sinceLastRun);
 bool posholdShadowGetDiagnostics(timeUs_t now,ps_diag_t *out);
 // Explicit bench or experimental armed use of provisional angles.
 // Returns both trim-relative Angle Mode targets in degrees.
+bool posholdShouldForceAngle(timeUs_t now);
 bool posholdGetControlAngles(timeUs_t now, float *roll, float *pitch);
 
 // Existing eight signed Blackbox debug channels; status is packed in field 4.
@@ -46,7 +47,7 @@ enum {
     PH_CTRL_VALID=1U<<3, PH_CTRL_PROVISIONAL=1U<<4, PH_CTRL_RX_OK=1U<<5,
     PH_CTRL_CONFLICT=1U<<6, PH_CTRL_NEED_OFF=1U<<7, PH_CTRL_ARMED=1U<<8,
     PH_CTRL_READY=1U<<9, PH_CTRL_LARGE_STICK=1U<<10, PH_CTRL_BRAKING=1U<<11,
-    PH_CTRL_RECOVERING=1U<<12, PH_CTRL_BENCH_APPLIED=1U<<13, PH_CTRL_FLIGHT_APPLIED=1U<<14
+    PH_CTRL_RECOVERING=1U<<12, PH_CTRL_BENCH_APPLIED=1U<<13, PH_CTRL_FLIGHT_APPLIED=1U<<14, PH_CTRL_SLEWING=1U<<15
 };
 void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT]);
 #endif

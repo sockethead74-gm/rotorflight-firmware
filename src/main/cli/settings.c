@@ -1045,17 +1045,19 @@ const clivalue_t valueTable[] = {
     { "wiggle_enable_fatal",        VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = WIGGLE_FATAL, PG_ARMING_CONFIG, offsetof(armingConfig_t, wiggle_flags) },
 
 #if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
-    { "poshold_shadow_enable", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, enabled) },
-    { "poshold_shadow_gps_delay_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 300 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, gps_delay_ms) },
-    { "poshold_shadow_gps_vel_noise", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 100 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, gps_velocity_noise_cms) },
-    { "poshold_shadow_declination", VAR_INT16 | MASTER_VALUE, .config.minmax = { -18000, 18000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, declination_cdeg) },
-    { "poshold_shadow_position_p", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_p) },
-    { "poshold_shadow_position_i", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_i) },
-    { "poshold_shadow_position_d", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_d) },
-    { "poshold_shadow_position_a", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_a) },
-    { "poshold_flight_enable", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, flight_enable) },
+    { "poshold_gps_delay_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 300 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, gps_delay_ms) },
+    { "poshold_gps_vel_noise", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 100 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, gps_velocity_noise_cms) },
+    { "poshold_declination", VAR_INT16 | MASTER_VALUE, .config.minmax = { -18000, 18000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, declination_cdeg) },
+    { "poshold_p", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_p) },
+    { "poshold_i", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_i) },
+    { "poshold_d", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_d) },
+    { "poshold_a", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_a) },
     { "poshold_bench_enable", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, bench_enable) },
-    { "poshold_shadow_max_angle", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 50 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, max_angle) },
+    { "poshold_max_angle", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 50 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, max_angle) },
+    { "poshold_brake_max_angle", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 50 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, brake_max_angle) },
+    { "poshold_brake_exit_speed", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 100 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, brake_exit_speed) },
+    { "poshold_slew_max_speed", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 50, 2000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, slew_max_speed) },
+    { "poshold_slew_deadband", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 25 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, slew_deadband) },
 #endif
 
 // PG_GPS_CONFIG

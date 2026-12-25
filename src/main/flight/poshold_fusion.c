@@ -265,7 +265,7 @@ void ps_run(ps_fusion_t *f,uint32_t now,const gpsNativePvt_t *gps,bool requested
             f->diag.estimatedAcceleration[j]=kalmanGetAcceleration(&h->k[j]);
         }
         f->diag.status=PS_ESTIMATING; f->diag.estimateValid=true;
-        const sh_output calculated=sh_control(&f->estimator,requested,true,b.headingDeg,&f->gains);
+        const sh_output calculated=sh_control_stick(&f->estimator,requested,true,b.headingDeg,&f->gains,f->stick);
         f->diag.correction=certified?calculated:(sh_output){0};
         f->diag.hypothetical=hypothetical?calculated:(sh_output){0};
         f->diag.hypotheticalTargetValid=hypothetical && f->estimator.engaged;

@@ -5,16 +5,18 @@
 #include "pg/poshold_shadow.h"
 PG_REGISTER_WITH_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig, PG_POSHOLD_SHADOW_CONFIG, 0);
 PG_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig,
-    .enabled = 1,
     .gps_delay_ms = 200,
     .gps_velocity_noise_cms = 5,
     .declination_cdeg = 0,
     .position_p = 30,
     .position_i = 30,
-    .position_d = 30,
-    .position_a = 30,
+    .position_d = 10,
+    .position_a = 10,
     .max_angle = 25,
     .bench_enable = 0,
-    .flight_enable = 0
+    .brake_max_angle = 45,
+    .brake_exit_speed = 20,
+    .slew_max_speed = 650,
+    .slew_deadband = 2
 );
 #endif

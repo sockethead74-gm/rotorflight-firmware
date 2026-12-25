@@ -1,0 +1,33 @@
+name: Rotorflight Horizontal Position Hold Experimental Active Angle Integration v0.10 + DShot
+
+on:
+  push:
+    branches:
+      - gps-poshold-v0.10
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench-diagnostics-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Run host diagnostic tests
+        run: bash tools/poshold-v04/run-host-tests.sh .
+      - name: Install ARM tools
+        run: make arm_sdk_install
+      - name: Compile experimental position hold firmware
+        run: make STM32F7X2 OPTIONS="USE_IMU_SHADOW USE_POSHOLD_SHADOW" FC_VER_SUFFIX="poshold-v0.10-dshot" FLASH_CONFIG_ERASE=yes
+      - name: Embed and validate Nexus-X board defaults
+        run: |
+          python3 -m pip install intelhex==2.3.0
+          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-poshold-v0.10-dshot
+      - name: Upload bench firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: rotorflight-poshold-v0.10-dshot-nexus-x
+          path: obj/rotorflight_4.6.0-poshold-v0.10-dshot_NEXUS_X.hex
+          if-no-files-found: error

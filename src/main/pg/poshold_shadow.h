@@ -2,7 +2,7 @@
 #pragma once
 #include "pg/pg.h"
 typedef struct {
-    uint8_t enabled;
+    uint8_t reserved_enabled; // preserve legacy PG layout
     uint16_t gps_delay_ms;
     uint16_t gps_velocity_noise_cms;
     int16_t declination_cdeg;
@@ -11,6 +11,9 @@ typedef struct {
     uint8_t reserved_v07b_padding; // preserve old PG size and ignore old padding
     uint8_t bench_enable; // disarmed-only, explicit opt-in
     uint8_t reserved_v08_padding; // do not inherit old struct padding as permission
-    uint8_t flight_enable; // explicit experimental armed-control opt-in
+    uint8_t reserved_flight_enable; // preserve legacy PG layout
+    uint8_t reserved_v09_padding;
+    uint8_t brake_max_angle, slew_deadband;
+    uint16_t brake_exit_speed, slew_max_speed;
 } posholdShadowConfig_t;
 PG_DECLARE(posholdShadowConfig_t, posholdShadowConfig);

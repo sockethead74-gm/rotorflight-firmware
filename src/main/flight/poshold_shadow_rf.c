@@ -4,6 +4,7 @@
 #ifdef POSHOLD_SHADOW_ENABLED
 #include "flight/imu.h"
 #include "flight/leveling.h"
+#include "flight/setpoint.h"
 #include "flight/governor.h"
 #include "flight/failsafe.h"
 #include "fc/rc.h"
@@ -40,15 +41,15 @@ static modeInputs_t readModeInputs(void)
     };
 }
 static bool gateSafe(modeInputs_t in) { return in.rx && !in.conflict; }
-// Same validated angle path as v0.8, with separate armed opt-in.
+// Same validated angle path as v0.8; AUX-only armed authority.
 // No authority transition with switch held; no automatic re-engagement after
 // an applied control fault. Shadow-only automatic recovery is unchanged.
 static controlMode_t controlConditions(modeInputs_t in)
 {
-    if (!gateSafe(in) || !in.angle || in.largeStick || !(getCosTiltAngle()>0.0f))
+    if (!gateSafe(in) || !(getCosTiltAngle()>0.0f))
         return CONTROL_NONE;
     if (ARMING_FLAG(ARMED))
-        return posholdShadowConfig()->flight_enable==1 && isSpooledUp() ? CONTROL_FLIGHT : CONTROL_NONE;
+        return isSpooledUp() ? CONTROL_FLIGHT : CONTROL_NONE;
     return posholdShadowConfig()->bench_enable==1 ? CONTROL_BENCH : CONTROL_NONE;
 }
 static void controlService(modeInputs_t in)
@@ -58,21 +59,29 @@ static void controlService(modeInputs_t in)
     controlMode=mode;
     if (mode!=CONTROL_NONE && !in.sw) { controlReady=true; controlApplied=false; }
 }
-bool posholdGetControlAngles(timeUs_t now,float *roll,float *pitch)
+static bool controlAvailable(timeUs_t now,ps_diag_t *d)
 {
-    if (!roll || !pitch || (posholdShadowConfig()->bench_enable!=1 &&
-        posholdShadowConfig()->flight_enable!=1)) return false;
     const modeInputs_t in=readModeInputs();
     controlService(in);
-    ps_diag_t d;
-    if (!controlReady || !in.sw || !request || !ps_get_diag(&fusion,(uint32_t)now,&d) ||
-        !d.hypothetical.valid || !imuShadowFinite(d.hypothetical.roll) ||
-        !imuShadowFinite(d.hypothetical.pitch)) {
+    if (!controlReady || !in.sw || !request || !ps_get_diag(&fusion,(uint32_t)now,d) ||
+        !d->hypothetical.valid || !imuShadowFinite(d->hypothetical.roll) ||
+        !imuShadowFinite(d->hypothetical.pitch)) {
         if (controlApplied) controlReady=false;
         controlApplied=false;
         return false;
     }
-    // Explicit experimental opt-in; reference remains marked provisional in
+    return true;
+}
+bool posholdShouldForceAngle(timeUs_t now)
+{
+    ps_diag_t d;
+    return controlAvailable(now,&d);
+}
+bool posholdGetControlAngles(timeUs_t now,float *roll,float *pitch)
+{
+    ps_diag_t d;
+    if (!roll || !pitch || !controlAvailable(now,&d)) return false;
+    // Reference remains marked provisional in
     // logs. Do not claim heading certification from the bench verification.
     *roll=d.hypothetical.roll;
     *pitch=d.hypothetical.pitch;
@@ -99,10 +108,12 @@ void posholdShadowInit(void)
         .gpsDelayUs=(uint32_t)settings->gps_delay_ms*1000U,
         .gpsVelocityNoiseCms=settings->gps_velocity_noise_cms,
         .tuning={.p=settings->position_p,.i=settings->position_i,
-            .d=settings->position_d,.a=settings->position_a,.maxAngle=settings->max_angle}
+            .d=settings->position_d,.a=settings->position_a,.maxAngle=settings->max_angle,
+            .brakeMaxAngle=settings->brake_max_angle,.brakeExitSpeed=settings->brake_exit_speed,
+            .slewMaxSpeed=settings->slew_max_speed,.slewDeadband=settings->slew_deadband}
     };
     // Navigation remains provisional; opt-in flight authority is independently gated.
-    (void)posholdShadowConfigure(settings->enabled==1 ? &config : NULL);
+    (void)posholdShadowConfigure(&config);
 }
 bool posholdShadowConfigure(const ps_config_t *config)
 {
@@ -139,6 +150,8 @@ void posholdShadowUpdate(timeUs_t now)
     // Publish a complete estimator update before accepting a new request.
     // A queued, fresh bin is not treated as a stale-sensor fault.
     setRequest(gate==REQUESTED);
+    fusion.stick[0]=getDeflection(FD_PITCH);
+    fusion.stick[1]=getDeflection(FD_ROLL);
     ps_run(&fusion,(uint32_t)now,valid?&gps:NULL,request);
     ps_diag_t snapshot;
     const bool fresh=ps_get_diag(&fusion,(uint32_t)now,&snapshot) &&
@@ -160,7 +173,7 @@ void posholdShadowUpdate(timeUs_t now)
         gate=RECOVERING;
         if (capture && !fusion.estimator.engaged) {
             // Start with a new braking anchor, never the pre-fault target/I.
-            (void)sh_control(&fusion.estimator,true,true,snapshot.headingDeg,&fusion.gains);
+            (void)sh_control_stick(&fusion.estimator,true,true,snapshot.headingDeg,&fusion.gains,fusion.stick);
             if (fusion.estimator.engaged) {
                 if (fusion.config.provisionalDiagnostics) {
                     fusion.diag.hypotheticalTarget[0]=fusion.estimator.target[0];
@@ -302,6 +315,7 @@ void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT])
     if (valid && requested && d.hypotheticalTargetValid) {
         cf|=PH_CTRL_TARGET;
         if (fusion.estimator.braking) cf|=PH_CTRL_BRAKING;
+        if (fusion.estimator.slewing) cf|=PH_CTRL_SLEWING;
         values[PH_CTRL_TARGET_N]=milli(d.hypotheticalTarget[0]);
         values[PH_CTRL_TARGET_E]=milli(d.hypotheticalTarget[1]);
         if (d.hypothetical.valid && imuShadowFinite(d.hypothetical.roll) &&

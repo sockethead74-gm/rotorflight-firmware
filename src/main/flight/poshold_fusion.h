@@ -51,6 +51,7 @@ typedef struct {
     ps_config_t config;
     sh_state estimator;
     sh_gains_t gains; // survives estimator resets
+    float stick[2]; // smoothed cyclic, forward/right
     ps_diag_t diag;
     bool configured, haveImu, imuFault, haveGpsSequence, haveClock, haveOrigin, pending;
     uint32_t lastImuUs,lastImuSequence,nextBinUs,nextTick,coveredUs;

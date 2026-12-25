@@ -45,11 +45,11 @@ PYTEST
 "$cc" "${flags[@]}" -O2 -ffast-math -fsanitize=undefined -fno-sanitize-recover=all \
     "$tests/test_dshot_conversion.c" src/main/pg/motor.c -Wl,--gc-sections -lm -lpthread -o "$temp/test-dshot"
 "$temp/test-dshot"
-for file in fc/tasks fc/rc_modes msp/msp_box io/piniobox build/debug blackbox/blackbox flight/leveling flight/imu flight/poshold_fusion flight/poshold_shadow_controller flight/poshold_shadow_filter flight/poshold_shadow_rf io/gps pg/gps pg/poshold_shadow cli/settings; do
+for file in fc/core fc/tasks fc/rc_modes msp/msp_box io/piniobox build/debug blackbox/blackbox flight/leveling flight/imu flight/poshold_fusion flight/poshold_shadow_controller flight/poshold_shadow_filter flight/poshold_shadow_rf io/gps pg/gps pg/poshold_shadow cli/settings; do
     "$cc" "${flags[@]}" -Os -flto -ffast-math -c "src/main/$file.c" -o "$temp/${file##*/}.o"
     echo "PASS enabled source compile: $file.c"
 done
-for file in fc/tasks fc/rc_modes msp/msp_box io/piniobox build/debug blackbox/blackbox flight/leveling flight/poshold_fusion flight/poshold_shadow_controller flight/poshold_shadow_filter flight/poshold_shadow_rf; do
+for file in fc/core fc/tasks fc/rc_modes msp/msp_box io/piniobox build/debug blackbox/blackbox flight/leveling flight/poshold_fusion flight/poshold_shadow_controller flight/poshold_shadow_filter flight/poshold_shadow_rf; do
     "$cc" "${flags[@]}" -UUSE_POSHOLD_SHADOW -Os -flto -ffast-math -c "src/main/$file.c" -o "$temp/${file##*/}.o"
     echo "PASS disabled source compile: $file.c"
 done

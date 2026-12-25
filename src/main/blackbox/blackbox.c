@@ -1721,10 +1721,18 @@ static bool blackboxWriteSysinfo(void)
         BLACKBOX_PRINT_HEADER_LINE("P ratio", "%d",                         blackboxIInterval / blackboxPInterval);
         BLACKBOX_PRINT_HEADER_LINE("features", "%d",                        featureConfig()->enabledFeatures);
 #ifdef POSHOLD_SHADOW_ENABLED
-        BLACKBOX_PRINT_HEADER_LINE("poshold_shadow_enable", "%u", posholdShadowConfig()->enabled);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_shadow_gps_delay_ms", "%u", posholdShadowConfig()->gps_delay_ms);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_shadow_gps_vel_noise", "%u", posholdShadowConfig()->gps_velocity_noise_cms);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_shadow_declination", "%d", posholdShadowConfig()->declination_cdeg);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_gps_delay_ms", "%u", posholdShadowConfig()->gps_delay_ms);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_gps_vel_noise", "%u", posholdShadowConfig()->gps_velocity_noise_cms);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_declination", "%d", posholdShadowConfig()->declination_cdeg);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_p", "%u", posholdShadowConfig()->position_p);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_i", "%u", posholdShadowConfig()->position_i);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_d", "%u", posholdShadowConfig()->position_d);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_a", "%u", posholdShadowConfig()->position_a);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_max_angle", "%u", posholdShadowConfig()->max_angle);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_brake_max_angle", "%u", posholdShadowConfig()->brake_max_angle);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_brake_exit_speed", "%u", posholdShadowConfig()->brake_exit_speed);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_slew_max_speed", "%u", posholdShadowConfig()->slew_max_speed);
+        BLACKBOX_PRINT_HEADER_LINE("poshold_slew_deadband", "%u", posholdShadowConfig()->slew_deadband);
 #endif
         BLACKBOX_PRINT_HEADER_LINE("gyro_scale","0x%x",                     castFloatBytesToInt(1.0f));
 #if defined(USE_ACC)
