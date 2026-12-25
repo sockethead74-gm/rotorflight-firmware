@@ -143,7 +143,7 @@ static float calcLevelErrorAngle(int axis, bool angleMode)
 #endif
 #ifdef POSHOLD_SHADOW_ENABLED
     float benchRoll, benchPitch;
-    if (angleMode && posholdBenchGetAngles(micros(), &benchRoll, &benchPitch)) {
+    if (angleMode && posholdGetControlAngles(micros(), &benchRoll, &benchPitch)) {
         // Replace (not add to) the pilot angle, exactly as BF's pidLevel.
         // In this adapter the command is trim-relative, like the pilot demand.
         angle = axis == FD_ROLL ? benchRoll : benchPitch;

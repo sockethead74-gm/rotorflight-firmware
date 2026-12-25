@@ -42,7 +42,9 @@ float getCosTiltAngle(void) { return cosTilt; }
 static timeUs_t testMicros=10000000U;
 timeUs_t micros(void) { return testMicros; }
 attitudeEulerAngles_t attitude;
-bool isAirborne(void) { return false; }
+static bool testAirborne, testSpooled;
+bool isAirborne(void) { return testAirborne; }
+bool isSpooledUp(void) { return testSpooled; }
 bool isUpsidedown(void) { return cosTilt<0; }
 unsigned pinioWrites;
 void pinioSet(int index,bool on) { (void)index;(void)on;++pinioWrites; }
@@ -694,6 +696,8 @@ static void testTuning(void)
     _Static_assert(offsetof(posholdShadowConfig_t,position_p)==8,"legacy PG layout changed");
     _Static_assert(offsetof(posholdShadowConfig_t,bench_enable)==14,"old PG padding must not enable bench");
     assert(pgResetTemplate_posholdShadowConfig.bench_enable==0);
+    _Static_assert(offsetof(posholdShadowConfig_t,flight_enable)==16,"v0.8 padding must not enable flight");
+    assert(pgResetTemplate_posholdShadowConfig.flight_enable==0);
     const posholdShadowConfig_t legacy={.enabled=1,.gps_delay_ms=123,
         .gps_velocity_noise_cms=17,.declination_cdeg=-345};
     posholdShadowConfig_t cfg=pgResetTemplate_posholdShadowConfig;
@@ -811,24 +815,49 @@ static void testBenchAdapter(void)
     closeTo(angleModeApply(FD_ROLL,0),manualRoll,.001f);
     posholdShadowReadFusionLog(gateTime,log);assert(!(log[PH_CTRL_FLAGS]&PH_CTRL_BENCH_APPLIED));
     gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
-    float roll,pitch;assert(posholdBenchGetAngles(gateTime,&roll,&pitch));
+    float roll,pitch;assert(posholdGetControlAngles(gateTime,&roll,&pitch));
     // Armed state never receives bench correction.
     armingFlags=ARMED;
     closeTo(angleModeApply(FD_PITCH,0),manualPitch,.001f);
-    armingFlags=0;assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
+    armingFlags=0;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
     setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
-    assert(posholdBenchGetAngles(gateTime,&roll,&pitch));
+    assert(posholdGetControlAngles(gateTime,&roll,&pitch));
     // RX fault immediate mask, no auto resume with switch held.
-    rxChannels=false;assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
-    rxChannels=true;assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
+    rxChannels=false;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
+    rxChannels=true;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
     setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
-    assert(posholdBenchGetAngles(gateTime,&roll,&pitch));
-    assert(!posholdBenchGetAngles(gateTime+40000,&roll,&pitch));
-    assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
+    assert(posholdGetControlAngles(gateTime,&roll,&pitch));
+    assert(!posholdGetControlAngles(gateTime+40000,&roll,&pitch));
+    assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
     setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
-    assert(posholdBenchGetAngles(gateTime,&roll,&pitch));
-    deflection[0]=.6f;assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
-    deflection[0]=0;assert(!posholdBenchGetAngles(gateTime,&roll,&pitch));
+    assert(posholdGetControlAngles(gateTime,&roll,&pitch));
+    deflection[0]=.6f;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
+    deflection[0]=0;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
+    // v0.9: separately enabled armed path, no transfer with switch high,
+    // stock full airborne leveling gain, immediate release and no re-engagement
+    // after disarm or spool loss without a new switch cycle.
+    posholdShadowConfig_System.flight_enable=1;
+    armingFlags=ARMED;testAirborne=testSpooled=true;
+    assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
+    setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
+    assert(posholdGetControlAngles(gateTime,&roll,&pitch));
+    closeTo(angleModeApply(FD_ROLL,0),(roll-2)*5,.001f);
+    closeTo(angleModeApply(FD_PITCH,0),(pitch+3)*5,.001f);
+    posholdShadowReadFusionLog(gateTime,log);
+    assert((log[PH_CTRL_FLAGS]&PH_CTRL_FLIGHT_APPLIED) && !(log[PH_CTRL_FLAGS]&PH_CTRL_BENCH_APPLIED));
+    setSwitch(false);
+    closeTo(angleModeApply(FD_PITCH,0),15,.001f);
+    gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
+    assert(posholdGetControlAngles(gateTime,&roll,&pitch));
+    testSpooled=false;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
+    testSpooled=true;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
+    setSwitch(false);gateStep(1);setSwitch(true);gateStep(2);testMicros=gateTime;
+    assert(posholdGetControlAngles(gateTime,&roll,&pitch));
+    armingFlags=0;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
+    armingFlags=ARMED;assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
+    armingFlags=0;testAirborne=testSpooled=false;
+    posholdShadowConfig_System.flight_enable=0;
+    puts("PASS v0.9 explicit armed opt-in, stock airborne gain, active flag, release, spool loss and arm-transition lockout");
     posholdShadowConfig_System.bench_enable=0;setSwitch(false);
     attitude=(attitudeEulerAngles_t){0};
     puts("PASS v0.8 real Angle Mode injection, trim, stock ground gain, yaw pass-through, opt-in, release, armed/RX/age/stick lockout");

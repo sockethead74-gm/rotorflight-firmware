@@ -1053,6 +1053,7 @@ const clivalue_t valueTable[] = {
     { "poshold_shadow_position_i", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_i) },
     { "poshold_shadow_position_d", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_d) },
     { "poshold_shadow_position_a", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_a) },
+    { "poshold_flight_enable", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, flight_enable) },
     { "poshold_bench_enable", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, bench_enable) },
     { "poshold_shadow_max_angle", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 50 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, max_angle) },
 #endif

@@ -10,5 +10,7 @@ typedef struct {
     uint8_t position_p, position_i, position_d, position_a, max_angle;
     uint8_t reserved_v07b_padding; // preserve old PG size and ignore old padding
     uint8_t bench_enable; // disarmed-only, explicit opt-in
+    uint8_t reserved_v08_padding; // do not inherit old struct padding as permission
+    uint8_t flight_enable; // explicit experimental armed-control opt-in
 } posholdShadowConfig_t;
 PG_DECLARE(posholdShadowConfig_t, posholdShadowConfig);
