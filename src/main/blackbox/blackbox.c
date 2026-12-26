@@ -1735,7 +1735,6 @@ static bool blackboxWriteSysinfo(void)
         BLACKBOX_PRINT_HEADER_LINE("features", "%d",                        featureConfig()->enabledFeatures);
 #ifdef POSHOLD_SHADOW_ENABLED
         BLACKBOX_PRINT_HEADER_LINE("horiz_hold_gps_delay_ms", "%u", posholdShadowConfig()->gps_delay_ms);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_gps_vel_noise_mps_x100", "%u", posholdShadowConfig()->gps_velocity_noise_cms);
         BLACKBOX_PRINT_HEADER_LINE("horiz_hold_declination_deg", "%d", posholdShadowConfig()->declination_deg);
         BLACKBOX_PRINT_HEADER_LINE("horiz_hold_kp", "%u", posholdShadowConfig()->position_p);
         BLACKBOX_PRINT_HEADER_LINE("horiz_hold_ki", "%u", posholdShadowConfig()->position_i);
