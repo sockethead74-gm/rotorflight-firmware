@@ -88,8 +88,8 @@ static FAST_DATA altState_t alt;
 #include "rx/rx.h"
 
 // Independent baro/IMU estimator; stock altitude path unchanged.
-#define VERTICAL_SHADOW_PERIOD_US 10000U
-#define VERTICAL_SHADOW_MAX_STEP_US 100000U
+#define VERTICAL_HOLD_PERIOD_US 10000U
+#define VERTICAL_HOLD_MAX_STEP_US 100000U
 #define VERTICAL_MAX_ACC_AGE_US 50000U
 #define VERTICAL_MAX_BARO_AGE_US 500000U
 #define VERTICAL_WARMUP_US 1000000U
@@ -109,14 +109,14 @@ static struct {
     timeUs_t started, lastStep, lastAcc, lastBaro, lastAcceptedBaro;
     float baroOrigin, accSum, lastAccel, innovation;
     uint16_t accCount;
-} vShadow;
+} vVertical;
 
-static vsController_t vController;
+static vhController_t vController;
 static timeUs_t vControllerLast, vEngageStart;
 static float vMinPitch, vMaxPitch;
 static bool verticalControllerDebug(void)
 {
-    return debugMode == DEBUG_VERTICAL_CTRL || debugMode == DEBUG_VERTICAL_PID;
+    return debugMode == DEBUG_VERTICAL_CTRL || debugMode == DEBUG_VERTICAL_PID || debugMode == DEBUG_VERTICAL_MOVE;
 }
 
 static int32_t verticalDebugValue(float v)
@@ -127,7 +127,7 @@ static int32_t verticalDebugValue(float v)
 // Update the controller independently of debug selection when active hold is enabled.
 static void verticalControllerLog(int estimatorFlags)
 {
-    const verticalShadowConfig_t *cfg = verticalShadowConfig();
+    const verticalHoldConfig_t *cfg = verticalHoldConfig();
     const timeUs_t now = micros();
     const float dt = (uint32_t)(now - vControllerLast) * 1e-6f;
     vControllerLast = now;
@@ -142,35 +142,53 @@ static void verticalControllerLog(int estimatorFlags)
     // endpoints are applied to pidGetCollective() (setpoint / 1000).
     const mixerInput_t *collective = mixerInputs(MIXER_IN_STABILIZED_COLLECTIVE);
     float minPitch, maxPitch;
-    const bool boundsValid = vsPitchBounds(applyRatesCurve(FD_COLL, -1.0f),
-        applyRatesCurve(FD_COLL, 1.0f), collective->min, collective->max, &minPitch, &maxPitch);
-    minPitch = fmaxf(0.0f, minPitch);
+    const float stickMin = applyRatesCurve(FD_COLL, -1.0f);
+    const float stickMax = applyRatesCurve(FD_COLL, 1.0f);
+    const bool boundsValid = vhPitchBounds(stickMin, stickMax, collective->min, collective->max, &minPitch, &maxPitch);
+    minPitch = fmaxf(cfg->min_pitch * .01f, minPitch);
     const bool pitchConfigured = boundsValid && maxPitch > minPitch && cfg->min_rpm > 0;
     vMinPitch = minPitch;
     vMaxPitch = maxPitch;
-    const float manualPitch = getSetpoint(FD_COLL) * VS_DEG_PER_SETPOINT;
+    const float manualPitch = getSetpoint(FD_COLL) * VH_DEG_PER_SETPOINT;
     const bool powered = ARMING_FLAG(ARMED) && isAirborne() && isSpooledUp() &&
         getGovernorState() == GOV_STATE_ACTIVE && getHeadSpeedf() >= cfg->min_rpm;
     const bool noRescue = getRescueState() == RESCUE_STATE_OFF &&
         !FLIGHT_MODE(RESCUE_MODE) && !FLIGHT_MODE(GPS_RESCUE_MODE);
     const bool healthy = (estimatorFlags & VERT_VALID) != 0 && !(estimatorFlags & VERT_RESET);
-    const vsConfig_t c = {cfg->kp * .01f, cfg->ki * .01f, cfg->kd * .01f,
-        cfg->altitude_kp * .01f, cfg->max_v * .01f, minPitch, maxPitch, cfg->hover_pitch * .01f};
-    const vsInput_t in = {
+    const vhConfig_t c = {
+        .kp = cfg->kp * .01f, .ki = cfg->ki * .01f, .kd = cfg->kd * .01f,
+        .altitudeKp = cfg->altitude_kp * .01f, .maxVelocity = cfg->max_v * .01f,
+        .minPitch = minPitch, .maxPitch = maxPitch, .hoverPitch = cfg->hover_pitch * .01f,
+        .moveSpeed = cfg->move_speed * .01f, .deadband = cfg->deadband * .01f,
+        .stickMin = stickMin * VH_DEG_PER_SETPOINT, .stickMax = stickMax * VH_DEG_PER_SETPOINT,
+        .tiltComp = cfg->tilt_comp * .01f,
+    };
+    // Prior PID iteration's stabilized collective includes the engagement blend.
+    // In shadow-only mode use the prior simulated request, never pilot pitch.
+    const bool captureReady = vController.mode == VH_HOLD &&
+        (uint32_t)(now - vEngageStart) >= 1000U * cfg->engage_ms;
+    const float appliedPitch = cfg->active ? pidGetCollective() * (1000 * VH_DEG_PER_SETPOINT) : vController.command;
+    const vhInput_t in = {
         .requested = requested, .switchValid = switchValid,
         .eligible = healthy && pitchConfigured && powered && noRescue && isfinite(tilt),
         .attitudeAllowed = tilt >= 0.70710678f, // cos(45 deg)
-        .dt = dt, .z = vShadow.estimator.z, .v = vShadow.estimator.v,
-        .a = vShadow.lastAccel - vShadow.estimator.bias,
+        .dt = dt, .z = vVertical.estimator.z, .v = vVertical.estimator.v,
+        .a = vVertical.lastAccel - vVertical.estimator.bias,
         .manualPitch = isfinite(manualPitch) && boundsValid ? manualPitch : NAN,
+        .cosTilt = tilt, .appliedPitch = appliedPitch, .captureSampleValid = captureReady,
     };
-    const vsMode_e previous = vController.mode;
-    vsControllerStep(&vController, &c, &in);
-    if (previous == VS_OFF && vController.mode == VS_BRAKE) vEngageStart = now;
+    const vhMode_e previous = vController.mode;
+    vhControllerStep(&vController, &c, &in);
+    if (previous == VH_OFF && vController.mode == VH_BRAKE) vEngageStart = now;
 
     // Mode 0=off 1=braking 2=hold 3=lockout; other bits are independent flags.
-    const int status = vController.mode | (vController.hoverValid ? 4 : 0) |
-        (cfg->active && (vController.mode == VS_BRAKE || vController.mode == VS_HOLD) ? 8 : 0) |
+    // Preserve the legacy two-bit modes: MOVE is encoded as HOLD plus bit 12.
+    const int status = (vController.mode == VH_MOVE ? VH_HOLD : vController.mode) |
+        (vController.hoverValid ? 4 : 0) |
+        (cfg->active && vhIsActive(vController.mode) ? 8 : 0) |
+        (vController.mode == VH_MOVE ? 4096 : 0) |
+        (vController.mode == VH_HOLD && !vController.captured && cfg->move_speed > 0 ? 8192 : 0) |
+        (vController.captured && !vController.synchronized ? 16384 : 0) |
         (vController.limited ? 16 : 0) |
         (healthy ? 32 : 0) | (in.attitudeAllowed ? 64 : 0) |
         (requested ? 128 : 0) | (powered ? 256 : 0) |
@@ -194,31 +212,40 @@ static void verticalControllerLog(int estimatorFlags)
         DEBUG_SET(DEBUG_VERTICAL_PID, 5, verticalDebugValue(in.manualPitch));
         // Channel 6 is logged in pidApplyCollective after rescue.
         DEBUG_SET(DEBUG_VERTICAL_PID, 7, status);
+    } else if (debugMode == DEBUG_VERTICAL_MOVE) {
+        DEBUG_SET(DEBUG_VERTICAL_MOVE, 0, verticalDebugValue(in.manualPitch));
+        DEBUG_SET(DEBUG_VERTICAL_MOVE, 1, verticalDebugValue(vController.neutralPitch));
+        DEBUG_SET(DEBUG_VERTICAL_MOVE, 2, verticalDebugValue(vController.targetV));
+        DEBUG_SET(DEBUG_VERTICAL_MOVE, 3, verticalDebugValue(in.v));
+        DEBUG_SET(DEBUG_VERTICAL_MOVE, 4, verticalDebugValue(vController.command));
+        DEBUG_SET(DEBUG_VERTICAL_MOVE, 5, lrintf(vController.captureTime * 1000));
+        // Channel 6 logged after rescue in pidApplyCollective.
+        DEBUG_SET(DEBUG_VERTICAL_MOVE, 7, status);
     }
 }
 
-static void verticalShadowLog(float baroRelative, uint32_t baroAgeUs, int flags)
+static void verticalHoldLog(float baroRelative, uint32_t baroAgeUs, int flags)
 {
     DEBUG_SET(DEBUG_VERTICAL_EST, 0, verticalDebugValue(baroRelative));
-    DEBUG_SET(DEBUG_VERTICAL_EST, 1, verticalDebugValue(vShadow.estimator.z));
-    DEBUG_SET(DEBUG_VERTICAL_EST, 2, verticalDebugValue(vShadow.estimator.v));
-    DEBUG_SET(DEBUG_VERTICAL_EST, 3, verticalDebugValue(vShadow.lastAccel));
-    DEBUG_SET(DEBUG_VERTICAL_EST, 4, verticalDebugValue(vShadow.estimator.bias));
-    DEBUG_SET(DEBUG_VERTICAL_EST, 5, verticalDebugValue(vShadow.innovation));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 1, verticalDebugValue(vVertical.estimator.z));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 2, verticalDebugValue(vVertical.estimator.v));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 3, verticalDebugValue(vVertical.lastAccel));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 4, verticalDebugValue(vVertical.estimator.bias));
+    DEBUG_SET(DEBUG_VERTICAL_EST, 5, verticalDebugValue(vVertical.innovation));
     DEBUG_SET(DEBUG_VERTICAL_EST, 6, (int32_t)(baroAgeUs / 1000U));
     DEBUG_SET(DEBUG_VERTICAL_EST, 7, flags);
-    if (verticalShadowConfig()->active || verticalControllerDebug()) verticalControllerLog(flags);
+    if (verticalHoldConfig()->active || verticalControllerDebug()) verticalControllerLog(flags);
 }
 
-static void verticalShadowUpdate(void)
+static void verticalHoldUpdate(void)
 {
-    const bool controllerEnabled = verticalShadowConfig()->active || verticalControllerDebug();
+    const bool controllerEnabled = verticalHoldConfig()->active || verticalControllerDebug();
     if (!controllerEnabled && vControllerLast != 0) {
-        vController = (vsController_t){0};
+        vController = (vhController_t){0};
         vControllerLast = 0;
     }
     if (debugMode != DEBUG_VERTICAL_EST && !controllerEnabled) {
-        vShadow.active = false;
+        vVertical.active = false;
         return;
     }
 
@@ -233,80 +260,80 @@ static void verticalShadowUpdate(void)
     int flags = (baroFresh ? VERT_BARO_FRESH : 0) | (accFresh ? VERT_ACC_FRESH : 0);
 
     if (!baroFresh || !accFresh) {
-        if (vShadow.active) {
+        if (vVertical.active) {
             flags |= VERT_RESET;
         }
-        vShadow.active = false;
-        verticalEstimatorReset(&vShadow.estimator, 0.0f);
-        vShadow.lastAccel = vShadow.innovation = 0.0f;
-        verticalShadowLog(0.0f, baroFresh ? baroAge : VERTICAL_MAX_BARO_AGE_US, flags);
+        vVertical.active = false;
+        verticalEstimatorReset(&vVertical.estimator, 0.0f);
+        vVertical.lastAccel = vVertical.innovation = 0.0f;
+        verticalHoldLog(0.0f, baroFresh ? baroAge : VERTICAL_MAX_BARO_AGE_US, flags);
         return;
     }
 
     const float rawBaro = baro.baroAltitude * 0.01f;
-    if (!vShadow.active) {
-        verticalEstimatorReset(&vShadow.estimator, 0.0f);
-        vShadow.active = true;
-        vShadow.started = vShadow.lastStep = now;
-        vShadow.lastAcc = 0;
-        vShadow.lastBaro = vShadow.lastAcceptedBaro = baro.altitudeSampleTimeUs;
-        vShadow.baroOrigin = rawBaro;
-        vShadow.accSum = vShadow.lastAccel = vShadow.innovation = 0.0f;
-        vShadow.accCount = 0;
-        verticalShadowLog(0.0f, baroAge, flags | VERT_RESET);
+    if (!vVertical.active) {
+        verticalEstimatorReset(&vVertical.estimator, 0.0f);
+        vVertical.active = true;
+        vVertical.started = vVertical.lastStep = now;
+        vVertical.lastAcc = 0;
+        vVertical.lastBaro = vVertical.lastAcceptedBaro = baro.altitudeSampleTimeUs;
+        vVertical.baroOrigin = rawBaro;
+        vVertical.accSum = vVertical.lastAccel = vVertical.innovation = 0.0f;
+        vVertical.accCount = 0;
+        verticalHoldLog(0.0f, baroAge, flags | VERT_RESET);
     }
 
     // Use only newly observed, already filtered/calibrated body acceleration.
     // R is body -> earth (up-positive Z); stationary upright specific force is +1 g.
-    if (acc.sampleTimeUs != vShadow.lastAcc) {
-        vShadow.lastAcc = acc.sampleTimeUs;
+    if (acc.sampleTimeUs != vVertical.lastAcc) {
+        vVertical.lastAcc = acc.sampleTimeUs;
         const float upG = (rMat[2][0] * acc.accADC[X] +
                             rMat[2][1] * acc.accADC[Y] +
                             rMat[2][2] * acc.accADC[Z]) * acc.dev.acc_1G_rec;
         const float linearUp = (upG - 1.0f) * 9.80665f;
         if (isfinite(linearUp) && fabsf(linearUp) < 50.0f) {
-            vShadow.accSum += linearUp;
-            vShadow.accCount++;
+            vVertical.accSum += linearUp;
+            vVertical.accCount++;
         }
     }
 
-    const uint32_t elapsed = now - vShadow.lastStep;
-    if (elapsed < VERTICAL_SHADOW_PERIOD_US) {
+    const uint32_t elapsed = now - vVertical.lastStep;
+    if (elapsed < VERTICAL_HOLD_PERIOD_US) {
         return;
     }
-    if (elapsed > VERTICAL_SHADOW_MAX_STEP_US || vShadow.accCount == 0) {
-        vShadow.active = false;
-        verticalShadowLog(rawBaro - vShadow.baroOrigin, baroAge, flags | VERT_RESET);
+    if (elapsed > VERTICAL_HOLD_MAX_STEP_US || vVertical.accCount == 0) {
+        vVertical.active = false;
+        verticalHoldLog(rawBaro - vVertical.baroOrigin, baroAge, flags | VERT_RESET);
         return;
     }
-    vShadow.lastStep = now;
-    vShadow.lastAccel = vShadow.accSum / vShadow.accCount;
-    vShadow.accSum = 0.0f;
-    vShadow.accCount = 0;
-    verticalEstimatorPredict(&vShadow.estimator, vShadow.lastAccel, elapsed * 1e-6f);
-    const float relativeBaro = rawBaro - vShadow.baroOrigin;
+    vVertical.lastStep = now;
+    vVertical.lastAccel = vVertical.accSum / vVertical.accCount;
+    vVertical.accSum = 0.0f;
+    vVertical.accCount = 0;
+    verticalEstimatorPredict(&vVertical.estimator, vVertical.lastAccel, elapsed * 1e-6f);
+    const float relativeBaro = rawBaro - vVertical.baroOrigin;
 
     // Fuse each pressure conversion once, not every flight-control iteration.
-    if (baro.altitudeSampleTimeUs != vShadow.lastBaro) {
-        vShadow.lastBaro = baro.altitudeSampleTimeUs;
-        if (verticalEstimatorUpdateBaro(&vShadow.estimator, relativeBaro, &vShadow.innovation)) {
-            vShadow.lastAcceptedBaro = vShadow.lastBaro;
+    if (baro.altitudeSampleTimeUs != vVertical.lastBaro) {
+        vVertical.lastBaro = baro.altitudeSampleTimeUs;
+        if (verticalEstimatorUpdateBaro(&vVertical.estimator, relativeBaro, &vVertical.innovation)) {
+            vVertical.lastAcceptedBaro = vVertical.lastBaro;
             flags |= VERT_BARO_ACCEPTED;
         } else {
             flags |= VERT_BARO_REJECTED;
         }
     }
 
-    if (!verticalEstimatorHealthy(&vShadow.estimator)) {
-        vShadow.active = false;
-        verticalShadowLog(relativeBaro, baroAge, flags | VERT_RESET);
+    if (!verticalEstimatorHealthy(&vVertical.estimator)) {
+        vVertical.active = false;
+        verticalHoldLog(relativeBaro, baroAge, flags | VERT_RESET);
         return;
     }
-    if ((uint32_t)(now - vShadow.started) >= VERTICAL_WARMUP_US &&
-        (uint32_t)(now - vShadow.lastAcceptedBaro) <= VERTICAL_MAX_BARO_AGE_US) {
+    if ((uint32_t)(now - vVertical.started) >= VERTICAL_WARMUP_US &&
+        (uint32_t)(now - vVertical.lastAcceptedBaro) <= VERTICAL_MAX_BARO_AGE_US) {
         flags |= VERT_VALID;
     }
-    verticalShadowLog(relativeBaro, baroAge, flags);
+    verticalHoldLog(relativeBaro, baroAge, flags);
 }
 #endif
 
@@ -314,28 +341,28 @@ static void verticalShadowUpdate(void)
 float verticalHoldApply(float manual)
 {
 #if defined(USE_ACC) && defined(USE_BARO)
-    const verticalShadowConfig_t *cfg = verticalShadowConfig();
-    if (!cfg->active || (vController.mode != VS_BRAKE && vController.mode != VS_HOLD)) return manual;
+    const verticalHoldConfig_t *cfg = verticalHoldConfig();
+    if (!cfg->active || !vhIsActive(vController.mode)) return manual;
     const unsigned chan = CONTROL_CHANNEL_COUNT + cfg->aux - 1U;
     const bool rxOk = rxIsReceivingSignal() && !failsafeIsActive() && !FLIGHT_MODE(FAILSAFE_MODE);
     const bool switchValid = cfg->aux > 0 && cfg->aux <= MAX_AUX_CHANNEL_COUNT &&
         chan < rxRuntimeState.channelCount && rxOk && isfinite(rcInput[chan]);
     const bool requested = switchValid && rcInput[chan] >= 1750.0f;
     const timeUs_t now = micros();
-    const bool eligible = vShadow.active && (uint32_t)(now - vControllerLast) <= VERTICAL_SHADOW_MAX_STEP_US &&
+    const bool eligible = vVertical.active && (uint32_t)(now - vControllerLast) <= VERTICAL_HOLD_MAX_STEP_US &&
         ARMING_FLAG(ARMED) && isAirborne() && isSpooledUp() && cfg->min_rpm > 0 &&
         getGovernorState() == GOV_STATE_ACTIVE && getHeadSpeedf() >= cfg->min_rpm &&
         getRescueState() == RESCUE_STATE_OFF && !FLIGHT_MODE(RESCUE_MODE) && !FLIGHT_MODE(GPS_RESCUE_MODE) &&
         rMat[2][2] >= 0.70710678f;
     if (!requested || !eligible) {
-        vController.mode = switchValid && !requested ? VS_OFF : VS_LOCKOUT;
+        vController.mode = switchValid && !requested ? VH_OFF : VH_LOCKOUT;
         vController.observedOff = switchValid && !requested;
-        vsClearOutput(&vController);
+        vhClearOutput(&vController);
         return manual;
     }
-    const float pitch = vsBlendPitch(vController.engagePitch, vController.command,
+    const float pitch = vhBlendPitch(vController.engagePitch, vController.command,
         (uint32_t)(now - vEngageStart), cfg->engage_ms, vMinPitch, vMaxPitch);
-    return pitch / VS_DEG_PER_SETPOINT;
+    return pitch / VH_DEG_PER_SETPOINT;
 #else
     return manual;
 #endif
@@ -432,7 +459,7 @@ void positionUpdate(void)
     DEBUG(ALTITUDE, 6, gpsSol.llh.altCm);
     DEBUG(ALTITUDE, 7, gpsSol.numSat);
 #if defined(USE_ACC) && defined(USE_BARO)
-    verticalShadowUpdate();
+    verticalHoldUpdate();
 #endif
 }
 

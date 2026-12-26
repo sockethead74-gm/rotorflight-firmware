@@ -861,6 +861,7 @@ static void pidApplyCollective(void)
     collective = verticalHoldApply(collective);
     collective = rescueApply(FD_COLL, collective);
     DEBUG_SET(DEBUG_VERTICAL_PID, 6, lrintf(collective * 1.2f)); // actual stabilized collective, centidegrees
+    DEBUG_SET(DEBUG_VERTICAL_MOVE, 6, lrintf(collective * 1.2f));
 
     pid.collective = collective / 1000;
 }

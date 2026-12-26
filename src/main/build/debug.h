@@ -129,6 +129,7 @@ typedef enum {
     DEBUG_VERTICAL_EST,
     DEBUG_VERTICAL_CTRL,
     DEBUG_VERTICAL_PID,
+    DEBUG_VERTICAL_MOVE,
     DEBUG_COUNT
 } debugType_e;
 

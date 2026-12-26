@@ -40,7 +40,7 @@ PG_DECLARE(positionConfig_t, positionConfig);
 
 
 // Separate experimental PG; stock position settings and layout stay unchanged.
-typedef struct verticalShadowConfig_s {
+typedef struct verticalHoldConfig_s {
     uint16_t engage_ms;    // entry blend duration in milliseconds
     uint16_t hover_pitch; // nominal upright hover feedforward, centidegrees
     uint16_t min_rpm;     // user-verified minimum operating headspeed; 0 disables
@@ -49,6 +49,10 @@ typedef struct verticalShadowConfig_s {
     uint16_t max_v;       // cm/s
     uint8_t aux;          // 1-indexed AUX channel, 0 disables
     uint8_t active;       // 0 = shadow only, 1 = allow actuator authority
-} verticalShadowConfig_t;
+    int16_t min_pitch;    // centidegrees, signed
+    uint16_t deadband;    // centidegrees either side of captured neutral
+    uint16_t move_speed;  // cm/s, symmetric
+    uint8_t tilt_comp;    // percent
+} verticalHoldConfig_t;
 
-PG_DECLARE(verticalShadowConfig_t, verticalShadowConfig);
+PG_DECLARE(verticalHoldConfig_t, verticalHoldConfig);
