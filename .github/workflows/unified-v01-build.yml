@@ -1,4 +1,4 @@
-name: Rotorflight unified v0.1 Nexus-X
+name: Rotorflight unified v0.2 Nexus-X
 
 on:
   push:
@@ -20,15 +20,38 @@ jobs:
       - name: Install ARM tools
         run: make arm_sdk_install
       - name: Compile unified position hold firmware
-        run: make STM32F7X2 OPTIONS="USE_IMU_SHADOW USE_POSHOLD_SHADOW" FC_VER_SUFFIX="unified.1" FLASH_CONFIG_ERASE=yes
+        run: make STM32F7X2 OPTIONS="USE_IMU_SHADOW USE_POSHOLD_SHADOW" FC_VER_SUFFIX="unified.2" FLASH_CONFIG_ERASE=yes
       - name: Embed and validate Nexus-X board defaults
         run: |
           python3 -m pip install intelhex==2.3.0
-          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-unified.1
+          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-unified.2
       - name: Upload Nexus-X firmware
         uses: actions/upload-artifact@v4
         with:
-          name: rotorflight-unified.1-nexus-x
-          path: obj/rotorflight_4.6.0-unified.1_NEXUS_X.hex
+          name: rotorflight-unified.2-nexus-x
+          path: obj/rotorflight_4.6.0-unified.2_NEXUS_X.hex
           if-no-files-found: error
 
+      - name: Check out pinned classic Rotorflight Lua scripts
+        uses: actions/checkout@v4
+        with:
+          repository: rotorflight/rotorflight-lua-scripts
+          ref: 903f2503fa8709c7e083f67a000daaa141590e6d
+          path: upstream-rf2
+          persist-credentials: false
+      - name: Assemble unified RF2 SD card package
+        run: |
+          mkdir -p rf2-install
+          cp -a upstream-rf2/src/SCRIPTS rf2-install/
+          if [ -d upstream-rf2/src/WIDGETS ]; then cp -a upstream-rf2/src/WIDGETS rf2-install/; fi
+          cp -a tools/unified-rf2/SCRIPTS/. rf2-install/SCRIPTS/
+          cp upstream-rf2/LICENSE* rf2-install/ || true
+          cp tools/unified-rf2/README.md rf2-install/UNIFIED-README.md
+          cd rf2-install
+          zip -qr ../rotorflight-unified.2-rf2.zip .
+      - name: Upload modified RF2 Lua scripts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rotorflight-unified.2-rf2
+          path: rotorflight-unified.2-rf2.zip
+          if-no-files-found: error

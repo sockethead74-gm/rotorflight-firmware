@@ -1,0 +1,117 @@
+-- GPL-3.0-or-later. Native RF2 scrollable configuration page.
+local api = rf2.useApi("mspUnified")
+local template = rf2.executeScript(rf2.radio.template)
+local x, line = template.margin, template.lineSpacing
+local y = rf2.radio.yMinLimit - template.tableSpacing.header
+local fields, labels, data, original = {}, {}, {}, {}
+local page = {title="Position Hold", fields=fields, labels=labels, readOnly=true, unified=true}
+local function heading(t)
+    y = y + line
+    labels[#labels+1] = {t=t, x=x, y=y}
+end
+local status = {value="Reading..."}
+y = y + line
+fields[1] = {x=x,y=y,data=status,readOnly=true}
+for gi,g in ipairs(api.groups) do
+    data[gi] = {}
+    heading(({"Horizontal tuning","Vertical tuning","Throttle settings"})[gi])
+    for i,f in ipairs(g.fields) do
+        if i==5 and gi<=2 then heading(gi==1 and "Horizontal settings" or "Vertical settings") end
+        local d = {min=f.min,max=f.max,scale=f.scale,unit=f.unit}
+        data[gi][i]=d
+        y = y + line
+        fields[#fields+1] = {t=f.title,x=x,y=y,sp=x+template.listSpacing.field,w=100,data=d,readOnly=true}
+    end
+end
+local generation, busy = 0, false
+local function finish(msg, ok)
+    busy=false
+    status.value=msg
+    page.readOnly=not ok
+    for i=2,#fields do fields[i].readOnly=not ok end
+    rf2.onPageReady(page)
+end
+function page:read()
+    if busy then return end
+    busy=true
+    generation=generation+1
+    local token=generation
+    page.readOnly=true
+    for i=2,#fields do fields[i].readOnly=true end
+    local function fail()
+        if token~=generation then return end
+        for _,group in ipairs(data) do for _,d in ipairs(group) do d.value=nil end end
+        finish("No Unified v0.2 / link",false)
+    end
+    local function nextGroup(gi)
+        if token~=generation then return end
+        if gi>#api.groups then finish("Disarm before Save",true); return end
+        api.read(api.groups[gi],function(values)
+            if token~=generation then return end
+            original[gi]=values
+            for i,v in ipairs(values) do data[gi][i].value=v end
+            nextGroup(gi+1)
+        end,fail)
+    end
+    nextGroup(1)
+end
+function page:write()
+    if busy or page.readOnly then return end
+    busy=true
+    generation=generation+1
+    local token=generation
+    local wanted, changed = {}, {}
+    local sent=false
+    local function done(ok, msg)
+        if token~=generation then return end
+        busy=false
+        if not ok and sent then
+            page.readOnly=true
+            for i=2,#fields do fields[i].readOnly=true end
+        end
+        status.value=msg
+        rf2.unifiedSaveResult(page,ok,msg)
+    end
+    for gi,g in ipairs(api.groups) do
+        wanted[gi]={}
+        for i,d in ipairs(data[gi]) do
+            wanted[gi][i]=d.value
+            if d.value~=original[gi][i] then changed[gi]=true end
+        end
+        if not api.encode(g,wanted[gi]) then done(false,"Invalid value / AUX range"); return end
+    end
+    if not next(changed) then done(true,"No changes"); return end
+    rf2.setWaitMessage("Saving - keep disarmed")
+    local function fail() done(false,sent and "Save uncertain; power cycle" or "Disarm / check link") end
+    local function matches(a,b)
+        for i,v in ipairs(a) do if v~=b[i] then return false end end
+        return true
+    end
+    local function verify(gi, afterCommit)
+        if token~=generation then return end
+        if gi>#api.groups then
+            if afterCommit then original=wanted; done(true,"Saved and verified")
+            else api.disarmed(function() if token==generation then api.commit(function() verify(1,true) end,fail) end end,fail) end
+            return
+        end
+        api.read(api.groups[gi],function(v)
+            if token~=generation then return end
+            if not matches(v,wanted[gi]) then fail(); return end
+            verify(gi+1,afterCommit)
+        end,fail)
+    end
+    local function writeNext(gi)
+        if token~=generation then return end
+        if gi>#api.groups then verify(1,false); return end
+        if not changed[gi] then writeNext(gi+1); return end
+        sent=true
+        api.write(api.groups[gi],wanted[gi],function() writeNext(gi+1) end,fail)
+    end
+    api.disarmed(function() writeNext(1) end,fail)
+end
+function page:unload()
+    generation=generation+1
+    busy=false
+    rf2.mspQueue:clear()
+end
+return page
