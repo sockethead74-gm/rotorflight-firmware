@@ -26,14 +26,14 @@ static bool limitXY(float v[3],float max) {
 void h3cReset(h3cState_t *s) { memset(s,0,sizeof(*s)); }
 static bool configOK(const h3cConfig_t *c) {
     const float values[]={c->kpPos,c->kp,c->ki,c->kd,c->kpZ,c->kiZ,c->kdZ,c->brakingAccel,c->slewAccel,c->rate,c->angularAccel,
-        c->alignStart,c->alignFull,c->exitSpeed,c->settle,c->blend,c->hoverUp,c->hoverInv,
+        c->alignStart,c->alignFull,c->exitSpeed,c->settle,c->blend,c->hoverPitch,
         c->pitchMin,c->pitchMax,c->maxXY,c->maxZ,c->minZ,c->deadbandXY,c->deadbandZ};
     for(unsigned j=0;j<sizeof(values)/sizeof(values[0]);j++) if(!imuShadowFinite(values[j])) return false;
     return c->kpPos>0&&c->kp>0&&c->ki>=0&&c->kd>=0&&c->kpZ>0&&c->kiZ>=0&&c->kdZ>=0&&c->brakingAccel>0&&c->slewAccel>0&&
         c->brakingAccel<=20.0f&&c->slewAccel<=20.0f&&c->rate>0&&c->angularAccel>0&&c->alignStart<=90&&
         c->alignFull>=0&&c->alignFull<c->alignStart&&c->exitSpeed>0&&c->settle>0&&c->blend>=0&&
-        c->hoverUp>0&&c->hoverInv>0&&c->pitchMin<0&&c->pitchMax>0&&c->pitchMin<=-c->hoverInv&&
-        c->pitchMax>=c->hoverUp&&c->maxXY>=0&&c->maxZ>=0&&c->minZ>=0&&c->minZ<=c->maxZ&&
+        c->hoverPitch>0&&c->pitchMin<0&&c->pitchMax>0&&c->pitchMin<=-c->hoverPitch&&
+        c->pitchMax>=c->hoverPitch&&c->maxXY>=0&&c->maxZ>=0&&c->minZ>=0&&c->minZ<=c->maxZ&&
         c->deadbandXY>=0&&c->deadbandXY<1&&c->deadbandZ>=0;
 }
 static bool inputOK(const h3cInput_t *i) {
@@ -102,7 +102,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
         const float uprightPolarity=brake[2]<0?-1:1;
         float body[3]; rotorAxisBody(i,brake,norm(brake)<0.01f?1:uprightPolarity,body);
         s->sign=c->uprightOnly||body[2]>=-0.001f?1:-1;
-        s->hover=s->sign>0?c->hoverUp:c->hoverInv;
+        s->hover=c->hoverPitch;
         s->neutralPitch=s->hover*s->sign;
         s->engagePitch=i->pitch;
         s->mode=H3C_ALIGN;
@@ -166,11 +166,8 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     const float drLen=hypotf(dr[0],dr[1]), maxStep=c->angularAccel*dt;
     if(drLen>maxStep) {dr[0]*=maxStep/drLen;dr[1]*=maxStep/drLen;}
     for(unsigned j=0;j<2;j++) s->rate[j]=c->verticalOnly?0:s->rate[j]+dr[j];
-    // Use the calibration for the actual pitch direction; adaptation remains
-    // associated with the latched hover orientation.
-    const float thrustHover=s->thrustSign==s->sign?s->hover:
-        (s->thrustSign>0?c->hoverUp:c->hoverInv);
-    float requestedPitch=s->thrustSign*thrustHover*thrust/H3C_G;
+    // Symmetric linear thrust model: one hover magnitude for both signs.
+    float requestedPitch=s->thrustSign*s->hover*thrust/H3C_G;
     if(c->verticalOnly) {
         // Explicit vertical-only mode leaves cyclic to pilot; compensate only
         // within the allowed alignment region (no division near sideways).
@@ -204,7 +201,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
         // Slowly absorb steady Z integral into hover feedforward; bounded and
         // disabled by default until flight-validated.
         const float old=s->hover;
-        const float nominal=s->sign>0?c->hoverUp:c->hoverInv;
+        const float nominal=c->hoverPitch;
         s->hover=clamp(old+old*s->integral[2]/H3C_G*dt/30,nominal*0.8f,nominal*1.2f);
         s->integral[2]-=(s->hover-old)*H3C_G/fmaxf(s->hover,0.1f);
     }
@@ -297,9 +294,9 @@ void hold3dControllerUpdate(timeUs_t now) {
         .alignStart=applied.hold3d_align_collective_start_deg,.alignFull=applied.hold3d_align_collective_full_deg,
         .exitSpeed=applied.hold3d_brake_exit_speed*.01f,.settle=applied.hold3d_settle_ms*.001f,
         .blend=applied.hold3d_engage_ms*.001f,
-        .hoverUp=applied.hold3d_hover_up*.1f,.hoverInv=applied.hold3d_hover_inv*.1f,
+        .hoverPitch=applied.hold3d_hover_pitch*.1f,
         .pitchMin=fmaxf(lo,applied.hold3d_min_pitch*.1f),.pitchMax=fminf(hi,applied.hold3d_max_pitch*.1f),
-        .maxXY=applied.slew_max_speed*.01f,.maxZ=v->move_speed*.01f,.minZ=v->min_move_speed*.1f,
+        .maxXY=applied.slew_max_speed_x10*.1f,.maxZ=v->move_speed_x10*.1f,.minZ=v->min_move_speed*.1f,
         .deadbandXY=applied.slew_deadband*.01f,.deadbandZ=v->deadband*.1f,
         .uprightOnly=applied.hold3d_upright_only,.verticalOnly=applied.hold3d_vertical_only,.adapt=applied.hold3d_hover_adapt
     };

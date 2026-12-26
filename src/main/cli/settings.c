@@ -1072,8 +1072,7 @@ const clivalue_t valueTable[] = {
     { "hold3d_brake_exit_speed", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_brake_exit_speed) },
     { "hold3d_settle_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 3000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_settle_ms) },
     { "hold3d_engage_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 3000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_engage_ms) },
-    { "hold3d_hover_up", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_hover_up) },
-    { "hold3d_hover_inv", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_hover_inv) },
+    { "hold3d_hover_pitch", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_hover_pitch) },
     { "hold3d_min_pitch", VAR_INT16 | MASTER_VALUE, .config.minmax = { -200, -1 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_min_pitch) },
     { "hold3d_max_pitch", VAR_INT16 | MASTER_VALUE, .config.minmax = { 1, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_max_pitch) },
 #endif
@@ -1086,7 +1085,7 @@ const clivalue_t valueTable[] = {
     { "horiz_hold_max_tilt_deg", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 50 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, max_angle) },
     { "horiz_hold_brake_tilt_deg", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 50 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, brake_max_angle) },
     { "horiz_hold_brake_exit_mps_x100", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 100 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, brake_exit_speed) },
-    { "horiz_hold_move_mps_x100", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 50, 2000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, slew_max_speed) },
+    { "horiz_hold_move_mps_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, slew_max_speed_x10) },
     { "horiz_hold_deadband_pct", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 25 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, slew_deadband) },
 #endif
 
@@ -1808,7 +1807,7 @@ const clivalue_t valueTable[] = {
     { "vert_hold_min_coll_deg_x10", VAR_INT16 | MASTER_VALUE, .config.minmax = { -300, 0 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, min_pitch) },
     { "vert_hold_deadband_deg_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 50 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, deadband) },
     { "vert_hold_min_move_mps_x10", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 50 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, min_move_speed) },
-    { "vert_hold_move_mps_x100", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 500 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, move_speed) },
+    { "vert_hold_move_mps_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 50 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, move_speed_x10) },
     { "vert_hold_tilt_comp_pct", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, tilt_comp) },
 
 // PG_POSITION

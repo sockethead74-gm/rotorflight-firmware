@@ -27,8 +27,7 @@ PG_REGISTER_WITH_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig, PG_P
     .hold3d_brake_exit_speed = 30, \
     .hold3d_settle_ms = 300, \
     .hold3d_engage_ms = 200, \
-    .hold3d_hover_up = 50, \
-    .hold3d_hover_inv = 50, \
+    .hold3d_hover_pitch = 50, \
     .hold3d_min_pitch = -100, \
     .hold3d_max_pitch = 100,
 #else
@@ -45,7 +44,8 @@ PG_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig,
     .bench_enable = 0,
     .brake_max_angle = 45,
     .brake_exit_speed = 20,
-    .slew_max_speed = 650,
+    .legacy_slew_max_speed = 650,
+    .slew_max_speed_x10 = 65,
     .slew_deadband = 2,
     HOLD3D_DRIFT_DEFAULT
     .aux = 0, .aux_min_us = 1700, .aux_max_us = 2100

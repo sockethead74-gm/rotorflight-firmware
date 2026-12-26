@@ -8,7 +8,7 @@ local groups = {
         { key = "max_angle", kind = "U8", min = 5, max = 50, default = 25, title = "Max tilt", scale = 1, unit = rf2.units.degrees },
         { key = "brake_max_angle", kind = "U8", min = 5, max = 50, default = 45, title = "Brake tilt", scale = 1, unit = rf2.units.degrees },
         { key = "brake_exit_speed", kind = "U16", min = 5, max = 100, default = 20, title = "Brake exit", scale = 100, unit = " m/s" },
-        { key = "slew_max_speed", kind = "U16", min = 50, max = 2000, default = 650, title = "Max Horz Velocity", scale = 100, unit = " m/s" },
+        { key = "slew_max_speed", kind = "U16", min = 5, max = 200, default = 65, title = "Max Horz Velocity", scale = 10, wireMultiplier = 10, unit = " m/s" },
         { key = "slew_deadband", kind = "U8", min = 0, max = 25, default = 2, title = "Stick deadband", scale = 1, unit = "%" },
         { key = "gps_delay_ms", kind = "U16", min = 0, max = 300, default = 200, title = "GPS delay", scale = 1, unit = " ms" },
         { key = "declination_deg", kind = "S16", min = -180, max = 180, default = 0, title = "Declination", scale = 1, unit = rf2.units.degrees },
@@ -24,7 +24,7 @@ local groups = {
         { key = "hover_pitch", kind = "U16", min = 1, max = 300, default = 50, title = "Hover collective", scale = 10, unit = rf2.units.degrees },
         { key = "min_pitch", kind = "S16", min = -300, max = 0, default = -30, title = "Min collective", scale = 10, unit = rf2.units.degrees },
         { key = "max_v", kind = "U16", min = 1, max = 500, default = 50, title = "Correction speed", scale = 100, unit = " m/s" },
-        { key = "move_speed", kind = "U16", min = 0, max = 500, default = 500, title = "Max Vert Velocity", scale = 100, unit = " m/s" },
+        { key = "move_speed", kind = "U16", min = 0, max = 50, default = 50, title = "Max Vert Velocity", scale = 10, wireMultiplier = 10, unit = " m/s" },
         { key = "min_move_speed", kind = "U8", min = 0, max = 50, default = 3, title = "Min Vert Velocity", scale = 10, unit = " m/s" },
         { key = "deadband", kind = "U16", min = 1, max = 50, default = 30, title = "Collective deadband", scale = 10, unit = rf2.units.degrees },
         { key = "max_tilt_deg", kind = "U8", min = 5, max = 75, default = 60, title = "Max tilt", scale = 1, unit = rf2.units.degrees },
@@ -45,6 +45,7 @@ local function encode(group, values)
     for i, f in ipairs(group.fields) do
         local v = values[i]
         if type(v) ~= "number" or v ~= math.floor(v) or v < f.min or v > f.max then return nil end
+        v = v * (f.wireMultiplier or 1)
         if f.kind == "U8" then
             buf[#buf+1] = v
         else
@@ -54,7 +55,7 @@ local function encode(group, values)
         end
     end
     if group.cmd ~= 0x4F04 and values[#values-1] >= values[#values] then return nil end
-    if group.cmd == 0x4F02 and values[8] > 0 and values[9] * 10 > values[8] then return nil end
+    if group.cmd == 0x4F02 and values[8] > 0 and values[9] > values[8] then return nil end
     return buf
 end
 local function decode(group, buf)
@@ -70,7 +71,7 @@ local function decode(group, buf)
             p = p + 1
             if f.kind == "S16" and v >= 32768 then v = v - 65536 end
         end
-        values[i] = v
+        values[i] = math.floor(v / (f.wireMultiplier or 1) + 0.5)
     end
     if p ~= #buf + 1 or not encode(group, values) then return nil end
     return values

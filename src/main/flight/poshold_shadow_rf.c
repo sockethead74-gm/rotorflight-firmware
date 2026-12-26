@@ -131,7 +131,7 @@ void posholdShadowInit(void)
         .tuning={.p=settings->position_p,.i=settings->position_i,
             .d=settings->position_d,.a=settings->position_a,.maxAngle=settings->max_angle,
             .brakeMaxAngle=settings->brake_max_angle,.brakeExitSpeed=settings->brake_exit_speed,
-            .slewMaxSpeed=settings->slew_max_speed,.slewDeadband=settings->slew_deadband}
+            .slewMaxSpeed=settings->slew_max_speed_x10 * 10U,.slewDeadband=settings->slew_deadband}
     };
     // Navigation remains provisional; opt-in flight authority is independently gated.
     (void)posholdShadowConfigure(&config);

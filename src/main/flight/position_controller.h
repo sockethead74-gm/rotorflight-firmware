@@ -5,7 +5,7 @@
 typedef enum { H3C_OFF, H3C_ALIGN, H3C_BRAKE, H3C_HOLD, H3C_SLEW } h3cMode_t;
 typedef struct {
     float kpPos,kp,ki,kd,kpZ,kiZ,kdZ,brakingAccel,slewAccel,rate,angularAccel,alignStart,alignFull,exitSpeed,settle,blend;
-    float hoverUp,hoverInv,pitchMin,pitchMax,maxXY,maxZ,minZ,deadbandXY,deadbandZ;
+    float hoverPitch,pitchMin,pitchMax,maxXY,maxZ,minZ,deadbandXY,deadbandZ;
     bool uprightOnly,verticalOnly,adapt;
 } h3cConfig_t;
 typedef struct {

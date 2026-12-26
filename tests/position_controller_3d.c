@@ -6,7 +6,7 @@
 static h3cConfig_t config(void) {
     return (h3cConfig_t){.kpPos=1,.kp=2,.ki=.3f,.kpZ=2,.kiZ=.3f,.brakingAccel=10,.slewAccel=3,
         .rate=300,.angularAccel=1500,.alignStart=45,.alignFull=15,.exitSpeed=.3f,.settle=.3f,
-        .blend=.2f,.hoverUp=5,.hoverInv=6,.pitchMin=-10,.pitchMax=10,.maxXY=5,.maxZ=5,
+        .blend=.2f,.hoverPitch=5,.pitchMin=-10,.pitchMax=10,.maxXY=5,.maxZ=5,
         .minZ=.3f,.deadbandXY=.02f,.deadbandZ=3,.uprightOnly=true};
 }
 static h3cInput_t upright(void) {
@@ -51,8 +51,10 @@ int main(void) {
     // positive collective temporarily to create the same downward force.
     c.uprightOnly=false;i=upright();i.v[2]=12;h3cReset(&s);
     assert(h3cStep(&s,&c,&i));assert(s.sign==1 && s.thrustSign==-1 && s.pitch<0);
-    i.r[1][1]=1;i.r[2][2]=-1;i.pitch=-6;h3cReset(&s);
+    const float negativeMagnitude=-s.pitch;
+    i.r[1][1]=1;i.r[2][2]=-1;i.pitch=-5;h3cReset(&s);
     assert(h3cStep(&s,&c,&i));assert(s.sign==-1 && s.thrustSign==1 && s.pitch>0);
+    assert(fabsf(s.pitch-negativeMagnitude)<.001f);
     i.v[2]=3;assert(h3cStep(&s,&c,&i));
     assert(s.sign==-1 && s.thrustSign==-1 && s.pitch<0 && s.alignment<.01f);
     c.uprightOnly=true;c.kiZ=.3f;c.blend=.2f;
@@ -63,7 +65,7 @@ int main(void) {
     i=upright();i.r[1][1]=1;i.r[2][2]=-1;
     h3cReset(&s);assert(h3cStep(&s,&c,&i));
     assert(s.sign==1 && s.mode==H3C_ALIGN && s.pitch==0 && fabsf(s.rate[0])>0);
-    c.uprightOnly=false;h3cReset(&s);i.pitch=-6;
+    c.uprightOnly=false;h3cReset(&s);i.pitch=-5;
     assert(h3cStep(&s,&c,&i));assert(s.sign==-1 && s.pitch<0);
     i.request=false;assert(!h3cStep(&s,&c,&i));assert(!s.valid && s.mode==H3C_OFF);
     i=upright();i.valid=false;assert(!h3cStep(&s,&c,&i));

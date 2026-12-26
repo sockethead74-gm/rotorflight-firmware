@@ -32,6 +32,11 @@
 #include "config/config_eeprom.h"
 #include "config/config_streamer.h"
 #include "pg/pg.h"
+#include "pg/pg_ids.h"
+#include "pg/position.h"
+#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
+#include "pg/poshold_shadow.h"
+#endif
 #include "config/config.h"
 
 #ifdef CONFIG_IN_SDCARD
@@ -380,8 +385,22 @@ bool loadEEPROM(void)
         const configRecord_t *rec = findEEPROM(reg, CR_CLASSICATION_SYSTEM);
         if (rec) {
             // config from EEPROM is available, use it to initialize PG. pgLoad will handle version mismatch
-            if (!pgLoad(reg, rec->pg, rec->size - offsetof(configRecord_t, pg), rec->version)) {
+            const unsigned savedSize = rec->size - offsetof(configRecord_t, pg);
+            if (!pgLoad(reg, rec->pg, savedSize, rec->version)) {
                 success = false;
+            } else {
+                // Old records store slew speeds in hundredths of m/s. The new
+                // fields are appended, so all other saved settings are preserved.
+                if (pgN(reg) == PG_VERTICAL_HOLD && savedSize <= offsetof(verticalHoldConfig_t, move_speed_x10)) {
+                    verticalHoldConfig_t *v = verticalHoldConfigMutable();
+                    v->move_speed_x10 = (v->legacy_move_speed + 5U) / 10U;
+                }
+#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
+                if (pgN(reg) == PG_POSHOLD_SHADOW_CONFIG && savedSize <= offsetof(posholdShadowConfig_t, slew_max_speed_x10)) {
+                    posholdShadowConfig_t *h = posholdShadowConfigMutable();
+                    h->slew_max_speed_x10 = (h->legacy_slew_max_speed + 5U) / 10U;
+                }
+#endif
             }
         } else {
             pgReset(reg);

@@ -52,10 +52,11 @@ typedef struct verticalHoldConfig_s {
     uint16_t aux_min_us, aux_max_us;
     int16_t min_pitch;    // tenths of a degree, signed
     uint16_t deadband;    // tenths of a degree either side of captured neutral
-    uint16_t move_speed;  // cm/s, symmetric
+    uint16_t legacy_move_speed; // cm/s, retained for older EEPROM layouts
     uint8_t tilt_comp;    // percent
     uint8_t reserved_v02_padding; // old PG ended at offset 30
     uint8_t min_move_speed; // tenths of m/s; append after legacy padding
+    uint16_t move_speed_x10; // tenths of m/s, symmetric
 } verticalHoldConfig_t;
 
 PG_DECLARE(verticalHoldConfig_t, verticalHoldConfig);

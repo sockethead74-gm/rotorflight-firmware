@@ -132,7 +132,7 @@ void verticalHoldRefreshConfig(void)
     vTuning = (vhConfig_t){
         .kp = cfg->kp * .01f, .ki = cfg->ki * .01f, .kd = cfg->kd * .01f,
         .altitudeKp = cfg->altitude_kp * .01f, .maxVelocity = cfg->max_v * .01f,
-        .hoverPitch = cfg->hover_pitch * .1f, .moveSpeed = cfg->move_speed * .01f,
+        .hoverPitch = cfg->hover_pitch * .1f, .moveSpeed = cfg->move_speed_x10 * .1f,
         .minMoveSpeed = cfg->min_move_speed * .1f, .deadband = cfg->deadband * .1f,
         .tiltComp = cfg->tilt_comp * .01f,
     };
@@ -210,7 +210,7 @@ static void verticalControllerLog(int estimatorFlags)
         (vController.hoverValid ? 4 : 0) |
         (vhIsActive(vController.mode) ? 8 : 0) |
         (vController.mode == VH_MOVE ? 4096 : 0) |
-        (vController.mode == VH_HOLD && !vController.captured && cfg->move_speed > 0 ? 8192 : 0) |
+        (vController.mode == VH_HOLD && !vController.captured && cfg->move_speed_x10 > 0 ? 8192 : 0) |
         (vController.captured && !vController.synchronized ? 16384 : 0) |
         (vController.limited ? 16 : 0) |
         (healthy ? 32 : 0) | (in.attitudeAllowed ? 64 : 0) |

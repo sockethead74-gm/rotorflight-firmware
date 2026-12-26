@@ -1385,8 +1385,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_engage_ms);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_align_collective_start_deg);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_align_collective_full_deg);
-        sbufWriteU16(dst, posholdShadowConfig()->hold3d_hover_up);
-        sbufWriteU16(dst, posholdShadowConfig()->hold3d_hover_inv);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_hover_pitch);
         sbufWriteS16(dst, posholdShadowConfig()->hold3d_min_pitch);
         sbufWriteS16(dst, posholdShadowConfig()->hold3d_max_pitch);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_min_rpm);
@@ -1404,7 +1403,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU8(dst, posholdShadowConfig()->max_angle);
         sbufWriteU8(dst, posholdShadowConfig()->brake_max_angle);
         sbufWriteU16(dst, posholdShadowConfig()->brake_exit_speed);
-        sbufWriteU16(dst, posholdShadowConfig()->slew_max_speed);
+        sbufWriteU16(dst, posholdShadowConfig()->slew_max_speed_x10 * 10U);
         sbufWriteU8(dst, posholdShadowConfig()->slew_deadband);
         sbufWriteU16(dst, posholdShadowConfig()->gps_delay_ms);
         sbufWriteS16(dst, posholdShadowConfig()->declination_deg);
@@ -1426,7 +1425,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, verticalHoldConfig()->hover_pitch);
         sbufWriteS16(dst, verticalHoldConfig()->min_pitch);
         sbufWriteU16(dst, verticalHoldConfig()->max_v);
-        sbufWriteU16(dst, verticalHoldConfig()->move_speed);
+        sbufWriteU16(dst, verticalHoldConfig()->move_speed_x10 * 10U);
         sbufWriteU8(dst, verticalHoldConfig()->min_move_speed);
         sbufWriteU16(dst, verticalHoldConfig()->deadband);
         sbufWriteU8(dst, verticalHoldConfig()->max_tilt_deg);
@@ -3994,13 +3993,13 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
     case MSP2_COMMIT_3D_HOLD_CONFIG:
 #endif
     case MSP2_COMMIT_UNIFIED_CONFIG: {
-        // UP2 is unchanged. UP3 appends exactly 48 bytes of native settings.
+        // UP2 is unchanged. UP3 appends exactly 46 bytes of native settings.
 #ifdef USE_3D_HOLD
         const bool native = cmdMSP == MSP2_COMMIT_3D_HOLD_CONFIG;
 #else
         const bool native = false;
 #endif
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != (native ? 103 : 55) ||
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != (native ? 101 : 55) ||
             sbufReadU8(src) != 'U' || sbufReadU8(src) != 'P' || sbufReadU8(src) != (native ? 3 : 2)) {
             return MSP_RESULT_ERROR;
         }
@@ -4012,7 +4011,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         horizontal.max_angle = sbufReadU8(src);
         horizontal.brake_max_angle = sbufReadU8(src);
         horizontal.brake_exit_speed = sbufReadU16(src);
-        horizontal.slew_max_speed = sbufReadU16(src);
+        const uint16_t horizontalSpeedCm = sbufReadU16(src);
+        horizontal.slew_max_speed_x10 = (horizontalSpeedCm + 5U) / 10U;
         horizontal.slew_deadband = sbufReadU8(src);
         horizontal.gps_delay_ms = sbufReadU16(src);
         horizontal.declination_deg = sbufReadS16(src);
@@ -4029,8 +4029,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
             horizontal.brake_max_angle > 50 ||
             horizontal.brake_exit_speed < 5 ||
             horizontal.brake_exit_speed > 100 ||
-            horizontal.slew_max_speed < 50 ||
-            horizontal.slew_max_speed > 2000 ||
+            horizontalSpeedCm < 50 ||
+            horizontalSpeedCm > 2000 ||
             horizontal.slew_deadband > 25 ||
             horizontal.gps_delay_ms > 300 ||
             horizontal.declination_deg < -180 ||
@@ -4051,7 +4051,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         vertical.hover_pitch = sbufReadU16(src);
         vertical.min_pitch = sbufReadS16(src);
         vertical.max_v = sbufReadU16(src);
-        vertical.move_speed = sbufReadU16(src);
+        const uint16_t verticalSpeedCm = sbufReadU16(src);
+        vertical.move_speed_x10 = (verticalSpeedCm + 5U) / 10U;
         vertical.min_move_speed = sbufReadU8(src);
         vertical.deadband = sbufReadU16(src);
         vertical.max_tilt_deg = sbufReadU8(src);
@@ -4071,9 +4072,9 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
             vertical.min_pitch > 0 ||
             vertical.max_v < 1 ||
             vertical.max_v > 500 ||
-            vertical.move_speed > 500 ||
+            verticalSpeedCm > 500 ||
             vertical.min_move_speed > 50 ||
-            (vertical.move_speed && vertical.min_move_speed * 10U > vertical.move_speed) ||
+            (vertical.move_speed_x10 && vertical.min_move_speed > vertical.move_speed_x10) ||
             vertical.deadband < 1 ||
             vertical.deadband > 50 ||
             vertical.max_tilt_deg < 5 ||
@@ -4117,8 +4118,7 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
             horizontal.hold3d_engage_ms = sbufReadU16(src);
             horizontal.hold3d_align_collective_start_deg = sbufReadU16(src);
             horizontal.hold3d_align_collective_full_deg = sbufReadU16(src);
-            horizontal.hold3d_hover_up = sbufReadU16(src);
-            horizontal.hold3d_hover_inv = sbufReadU16(src);
+            horizontal.hold3d_hover_pitch = sbufReadU16(src);
             horizontal.hold3d_min_pitch = sbufReadS16(src);
             horizontal.hold3d_max_pitch = sbufReadS16(src);
             horizontal.hold3d_min_rpm = sbufReadU16(src);
@@ -4153,10 +4153,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
                 horizontal.hold3d_align_collective_start_deg < 1 ||
                 horizontal.hold3d_align_collective_start_deg > 90 ||
                 horizontal.hold3d_align_collective_full_deg > 89 ||
-                horizontal.hold3d_hover_up < 1 ||
-                horizontal.hold3d_hover_up > 200 ||
-                horizontal.hold3d_hover_inv < 1 ||
-                horizontal.hold3d_hover_inv > 200 ||
+                horizontal.hold3d_hover_pitch < 1 ||
+                horizontal.hold3d_hover_pitch > 200 ||
                 horizontal.hold3d_min_pitch < -200 ||
                 horizontal.hold3d_min_pitch > -1 ||
                 horizontal.hold3d_max_pitch < 1 ||
@@ -4165,8 +4163,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
                 horizontal.hold3d_min_rpm > 6000 ||
                 horizontal.hold3d_baro_drift_tau_s > 600 ||
                 horizontal.hold3d_align_collective_full_deg >= horizontal.hold3d_align_collective_start_deg ||
-                horizontal.hold3d_hover_up > horizontal.hold3d_max_pitch ||
-                horizontal.hold3d_hover_inv > -horizontal.hold3d_min_pitch) {
+                horizontal.hold3d_hover_pitch > horizontal.hold3d_max_pitch ||
+                horizontal.hold3d_hover_pitch > -horizontal.hold3d_min_pitch) {
                 return MSP_RESULT_ERROR;
             }
         }

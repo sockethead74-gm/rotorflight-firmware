@@ -1787,7 +1787,7 @@ static bool blackboxWriteSysinfo(void)
         BLACKBOX_PRINT_HEADER_LINE("horiz_hold_max_tilt_deg", "%u", posholdShadowConfig()->max_angle);
         BLACKBOX_PRINT_HEADER_LINE("horiz_hold_brake_tilt_deg", "%u", posholdShadowConfig()->brake_max_angle);
         BLACKBOX_PRINT_HEADER_LINE("horiz_hold_brake_exit_mps_x100", "%u", posholdShadowConfig()->brake_exit_speed);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_move_mps_x100", "%u", posholdShadowConfig()->slew_max_speed);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_move_mps_x10", "%u", posholdShadowConfig()->slew_max_speed_x10);
         BLACKBOX_PRINT_HEADER_LINE("horiz_hold_deadband_pct", "%u", posholdShadowConfig()->slew_deadband);
 #endif
         BLACKBOX_PRINT_HEADER_LINE("gyro_scale","0x%x",                     castFloatBytesToInt(1.0f));

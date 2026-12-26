@@ -59,6 +59,9 @@
 #include "flight/position.h"
 #include "flight/poshold_shadow_rf.h"
 #include "pg/position.h"
+#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
+#include "pg/poshold_shadow.h"
+#endif
 
 #include "io/beeper.h"
 #include "io/gps.h"
@@ -202,9 +205,14 @@ static void validateAndFixPositionConfig(void)
 {
     verticalHoldConfig_t *v = verticalHoldConfigMutable();
     if (v->min_move_speed > 50) v->min_move_speed = 50;
-    if (v->move_speed && v->min_move_speed * 10U > v->move_speed) {
-        v->min_move_speed = v->move_speed / 10U;
+    if (v->move_speed_x10 && v->min_move_speed > v->move_speed_x10) {
+        v->min_move_speed = v->move_speed_x10;
     }
+    v->legacy_move_speed = v->move_speed_x10 * 10U;
+#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
+    posholdShadowConfig_t *h = posholdShadowConfigMutable();
+    h->legacy_slew_max_speed = h->slew_max_speed_x10 * 10U;
+#endif
 }
 
 static void validateAndFixConfig(void)
