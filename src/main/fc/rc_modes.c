@@ -224,12 +224,10 @@ void analyzeModeActivationConditions(void)
         if (mac->linkedTo == BOXPOSHOLDSHADOW || (mac->modeId == BOXPOSHOLDSHADOW && mac->linkedTo)) {
             continue;
         }
-#if !(defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS))
-        // Keep the ID resolvable in saved configurations but inert.
+        // Keep the legacy ID resolvable but always inert.
         if (mac->modeId == BOXPOSHOLDSHADOW) {
             continue;
         }
-#endif
         if (mac->linkedTo) {
             activeLinkedMacArray[activeLinkedMacCount++] = i;
         } else if (isModeActivationConditionConfigured(mac, &emptyMac)) {
@@ -240,3 +238,4 @@ void analyzeModeActivationConditions(void)
     pinioBoxTaskControl();
 #endif
 }
+

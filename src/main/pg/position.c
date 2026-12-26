@@ -36,3 +36,23 @@ PG_RESET_TEMPLATE(positionConfig_t, positionConfig,
     .gps_min_sats = 12,
     .vario_lpf = 50,
 );
+
+PG_REGISTER_WITH_RESET_TEMPLATE(verticalHoldConfig_t, verticalHoldConfig, PG_VERTICAL_HOLD, 0);
+PG_RESET_TEMPLATE(verticalHoldConfig_t, verticalHoldConfig,
+    .hover_pitch = 50,
+    .engage_ms = 200,
+    .min_rpm = 1300,
+    .kp = 300,
+    .ki = 100,
+    .kd = 0,
+    .altitude_kp = 100,
+    .max_v = 50,
+    .aux = 0,
+    .aux_min_us = 1700, .aux_max_us = 2100,
+    .max_tilt_deg = 60,
+    .min_pitch = -30,
+    .deadband = 10,
+    .move_speed = 500,
+    .tilt_comp = 50,
+);
+

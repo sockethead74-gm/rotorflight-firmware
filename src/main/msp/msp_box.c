@@ -210,11 +210,6 @@ void initActiveBoxIds(void)
         BME(BOXGPSRESCUE);
 #endif
         BME(BOXBEEPGPSCOUNT);
-#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
-        if (sensors(SENSOR_ACC) && sensors(SENSOR_MAG)) {
-            BME(BOXPOSHOLDSHADOW);
-        }
-#endif
     }
 #endif
 
@@ -327,3 +322,4 @@ int packFlightModeFlags(boxBitmask_t *mspFlightModeFlags)
     // return count of used bits
     return mspBoxIdx;
 }
+

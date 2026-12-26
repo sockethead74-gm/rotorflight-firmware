@@ -127,7 +127,12 @@ typedef enum {
     DEBUG_POLAR_RATE,
     DEBUG_GYRO_CALIBRATION,
     DEBUG_POSHOLD_SHADOW,
+    DEBUG_VERTICAL_EST,
+    DEBUG_VERTICAL_CTRL,
+    DEBUG_VERTICAL_PID,
+    DEBUG_VERTICAL_MOVE,
     DEBUG_COUNT
 } debugType_e;
 
 extern const char * const debugModeNames[DEBUG_COUNT];
+

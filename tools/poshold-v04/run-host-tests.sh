@@ -15,6 +15,10 @@ flags=(-DUSE_IMU_SHADOW -DUSE_POSHOLD_SHADOW -I"$temp" -I./src/main -I./src/main
     -I./lib/main/google/olc -std=gnu17 -Wall -Wextra -Werror -Wpedantic -Wdouble-promotion
     -Wstrict-prototypes -Wunsafe-loop-optimizations -ffunction-sections -fdata-sections -fno-common
     -DTARGET_FLASH_SIZE=2048 -DHSE_VALUE=8000000 -D_GNU_SOURCE '-D__unused=__attribute__((unused))' -DUSE_STDPERIPH_DRIVER -DSITL -DSIMULATOR_BUILD)
+for test in vertical_estimator_shadow vertical_shadow_controller; do
+    "$cc" -std=c11 -Wall -Wextra -Werror -O2 "tests/$test.c" -lm -o "$temp/$test"
+    "$temp/$test"
+done
 fusion=(src/main/flight/poshold_fusion.c src/main/flight/poshold_shadow_controller.c src/main/flight/poshold_shadow_filter.c src/main/flight/poshold_shadow_rf.c)
 "$cc" "${flags[@]}" -O2 -flto -ffast-math -fsanitize=undefined -fno-sanitize-recover=all \
     "$tests/test_shadow_mode.c" "${fusion[@]}" src/main/flight/leveling.c src/main/pg/poshold_shadow.c \
@@ -53,3 +57,4 @@ for file in fc/core fc/tasks fc/rc_modes msp/msp_box io/piniobox build/debug bla
     "$cc" "${flags[@]}" -UUSE_POSHOLD_SHADOW -Os -flto -ffast-math -c "src/main/$file.c" -o "$temp/${file##*/}.o"
     echo "PASS disabled source compile: $file.c"
 done
+

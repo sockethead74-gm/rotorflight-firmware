@@ -25,3 +25,11 @@ float getVario(void);
 
 int getEstimatedAltitudeCm(void);
 int getEstimatedVarioCms(void);
+
+// Collective setpoint units, returns manual unchanged when hold is inactive.
+float verticalHoldApply(float manual);
+
+
+#include <stdint.h>
+enum { VH_LOG_Z,VH_LOG_V,VH_LOG_TARGET_Z,VH_LOG_TARGET_V,VH_LOG_MANUAL,VH_LOG_COMMAND,VH_LOG_APPLIED,VH_LOG_NEUTRAL,VH_LOG_CAPTURE,VH_LOG_STATUS,VH_LOG_COUNT };
+void verticalHoldReadLog(int32_t values[VH_LOG_COUNT]);

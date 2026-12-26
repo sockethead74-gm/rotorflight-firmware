@@ -29,6 +29,7 @@ typedef struct baro_s {
     int32_t baroTemperature;
     int32_t baroPressure;
     int32_t baroAltitude;
+    timeUs_t altitudeSampleTimeUs; // Last completed calibrated altitude conversion.
 } baro_t;
 
 extern baro_t baro;
@@ -40,3 +41,4 @@ bool baroIsReady(void);
 void baroStartCalibration(void);
 void baroSetGroundLevel(void);
 uint32_t baroUpdate(timeUs_t currentTimeUs);
+

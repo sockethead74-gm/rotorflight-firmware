@@ -1,0 +1,34 @@
+name: Rotorflight unified v0.1 Nexus-X
+
+on:
+  push:
+    branches:
+      - unified
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench-diagnostics-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Run host diagnostic tests
+        run: bash tools/poshold-v04/run-host-tests.sh .
+      - name: Install ARM tools
+        run: make arm_sdk_install
+      - name: Compile unified position hold firmware
+        run: make STM32F7X2 OPTIONS="USE_IMU_SHADOW USE_POSHOLD_SHADOW" FC_VER_SUFFIX="unified.1" FLASH_CONFIG_ERASE=yes
+      - name: Embed and validate Nexus-X board defaults
+        run: |
+          python3 -m pip install intelhex==2.3.0
+          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-unified.1
+      - name: Upload Nexus-X firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: rotorflight-unified.1-nexus-x
+          path: obj/rotorflight_4.6.0-unified.1_NEXUS_X.hex
+          if-no-files-found: error
+

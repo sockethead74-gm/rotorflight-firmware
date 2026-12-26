@@ -3,6 +3,7 @@
 #include "flight/poshold_shadow_rf.h"
 #ifdef POSHOLD_SHADOW_ENABLED
 #include "flight/imu.h"
+#include "flight/hold_aux.h"
 #include "flight/leveling.h"
 #include "flight/setpoint.h"
 #include "flight/governor.h"
@@ -25,15 +26,20 @@ static ps_fusion_t fusion;
 static bool request;
 typedef enum { CONTROL_NONE, CONTROL_BENCH, CONTROL_FLIGHT } controlMode_t;
 static controlMode_t controlMode;
-static bool controlReady, controlApplied;
+static bool controlReady, controlApplied, angleFallback;
+static void setRequest(bool requested);
 typedef struct {
     bool sw, rx, conflict, angle, largeStick;
 } modeInputs_t;
 static modeInputs_t readModeInputs(void)
 {
+    const posholdShadowConfig_t *cfg=posholdShadowConfig();
+    const holdAuxState_e sw=holdAuxState(cfg->aux,cfg->aux_min_us,cfg->aux_max_us,
+        CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,
+        rxIsReceivingSignal() && rxAreFlightChannelsValid());
     return (modeInputs_t){
-        .sw=IS_RC_MODE_ACTIVE(BOXPOSHOLDSHADOW),
-        .rx=rxIsReceivingSignal() && rxAreFlightChannelsValid(),
+        .sw=sw==HOLD_AUX_ON,
+        .rx=sw!=HOLD_AUX_INVALID,
         .conflict=failsafeIsActive() || FLIGHT_MODE(FAILSAFE_MODE | RESCUE_MODE | GPS_RESCUE_MODE) ||
             IS_RC_MODE_ACTIVE(BOXFAILSAFE) || IS_RC_MODE_ACTIVE(BOXRESCUE) || IS_RC_MODE_ACTIVE(BOXGPSRESCUE),
         .angle=FLIGHT_MODE(ANGLE_MODE)!=0,
@@ -55,7 +61,8 @@ static controlMode_t controlConditions(modeInputs_t in)
 static void controlService(modeInputs_t in)
 {
     const controlMode_t mode=controlConditions(in);
-    if (mode!=controlMode || mode==CONTROL_NONE) controlReady=controlApplied=false;
+    if (mode!=controlMode || mode==CONTROL_NONE) controlReady=controlApplied=angleFallback=false;
+    if (!in.sw) angleFallback=false;
     controlMode=mode;
     if (mode!=CONTROL_NONE && !in.sw) { controlReady=true; controlApplied=false; }
 }
@@ -66,7 +73,12 @@ static bool controlAvailable(timeUs_t now,ps_diag_t *d)
     if (!controlReady || !in.sw || !request || !ps_get_diag(&fusion,(uint32_t)now,d) ||
         !d->hypothetical.valid || !imuShadowFinite(d->hypothetical.roll) ||
         !imuShadowFinite(d->hypothetical.pitch)) {
-        if (controlApplied) controlReady=false;
+        if (controlApplied) {
+            if (controlMode==CONTROL_FLIGHT && in.sw && gateSafe(in)) {
+                angleFallback=true; gate=WAIT_OFF; setRequest(false);
+            }
+            controlReady=false;
+        }
         controlApplied=false;
         return false;
     }
@@ -75,7 +87,8 @@ static bool controlAvailable(timeUs_t now,ps_diag_t *d)
 bool posholdShouldForceAngle(timeUs_t now)
 {
     ps_diag_t d;
-    return controlAvailable(now,&d);
+    const bool available=controlAvailable(now,&d);
+    return available || angleFallback;
 }
 bool posholdGetControlAngles(timeUs_t now,float *roll,float *pitch)
 {
@@ -104,7 +117,7 @@ void posholdShadowInit(void)
         .referenceConfirmed=false,
         .provisionalDiagnostics=true,
         .provisionalControllerLog=true,
-        .declinationEastDeg=(float)settings->declination_cdeg*.01f,
+        .declinationEastDeg=(float)settings->declination_deg,
         .gpsDelayUs=(uint32_t)settings->gps_delay_ms*1000U,
         .gpsVelocityNoiseCms=settings->gps_velocity_noise_cms,
         .tuning={.p=settings->position_p,.i=settings->position_i,
@@ -118,7 +131,7 @@ void posholdShadowInit(void)
 bool posholdShadowConfigure(const ps_config_t *config)
 {
     request=false; gate=WAIT_OFF; recoveryHealthy=false;
-    controlMode=CONTROL_NONE; controlReady=controlApplied=false;
+    controlMode=CONTROL_NONE; controlReady=controlApplied=angleFallback=false;
     return ps_configure(&fusion,config);
 }
 void posholdShadowCapture(timeUs_t now)
@@ -171,6 +184,11 @@ void posholdShadowUpdate(timeUs_t now)
                 (uint32_t)(snapshot.gpsAccepted-recoveryGpsAccepted)>=RECOVERY_GPS_FIXES;
         }
         gate=RECOVERING;
+        if (controlMode==CONTROL_FLIGHT && !capture) {
+            angleFallback=true;
+            controlReady=controlApplied=false;
+            gate=WAIT_OFF;
+        }
         if (capture && !fusion.estimator.engaged) {
             // Start with a new braking anchor, never the pre-fault target/I.
             (void)sh_control_stick(&fusion.estimator,true,true,snapshot.headingDeg,&fusion.gains,fusion.stick);
@@ -185,7 +203,11 @@ void posholdShadowUpdate(timeUs_t now)
             }
         }
     } else if (request && !fresh) {
-        gate=RECOVERING;
+        if (controlMode==CONTROL_FLIGHT) {
+            angleFallback=true;
+            controlReady=controlApplied=false;
+            gate=WAIT_OFF;
+        } else gate=RECOVERING;
         recoveryHealthy=false;
         setRequest(false);
     }
@@ -299,6 +321,7 @@ void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT])
     const bool requested=request && in.sw && gateSafe(in);
     uint32_t cf=0;
     if (in.sw) cf|=PH_CTRL_SWITCH;
+    if (angleFallback && in.sw && gateSafe(in)) cf|=PH_CTRL_ANGLE_FALLBACK;
     if (requested) cf|=PH_CTRL_REQUEST;
     if (fusion.config.provisionalDiagnostics && fusion.config.provisionalControllerLog) cf|=PH_CTRL_PROVISIONAL;
     if (in.rx) cf|=PH_CTRL_RX_OK;
@@ -316,6 +339,8 @@ void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT])
         cf|=PH_CTRL_TARGET;
         if (fusion.estimator.braking) cf|=PH_CTRL_BRAKING;
         if (fusion.estimator.slewing) cf|=PH_CTRL_SLEWING;
+        values[PH_CTRL_VEL_N]=milli(fusion.estimator.targetVelocity[0]);
+        values[PH_CTRL_VEL_E]=milli(fusion.estimator.targetVelocity[1]);
         values[PH_CTRL_TARGET_N]=milli(d.hypotheticalTarget[0]);
         values[PH_CTRL_TARGET_E]=milli(d.hypotheticalTarget[1]);
         if (d.hypothetical.valid && imuShadowFinite(d.hypothetical.roll) &&
@@ -331,3 +356,4 @@ void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT])
     values[PH_CTRL_FLAGS]=(int32_t)cf;
 }
 #endif
+

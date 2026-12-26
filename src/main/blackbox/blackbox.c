@@ -340,6 +340,18 @@ static const blackboxDeltaFieldDefinition_t blackboxMainFields[] =
     {"phCtrlNE", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"phCtrlNE", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"phCtrlFlags", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phCtrlVel", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"phCtrlVel", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"vhZ", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"vhV", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"vhTargetZ", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"vhTargetV", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"vhManual", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"vhCommand", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"vhApplied", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"vhNeutral", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"vhCaptureMs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"vhFlags", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
 #endif
 };
 
@@ -1524,6 +1536,7 @@ static void loadMainState(timeUs_t currentTimeUs)
     // This is a read-only copy, never a setpoint or controller update.
     if (testBlackboxCondition(CONDITION(POSHOLD))) {
         posholdShadowReadFusionLog(currentTimeUs,blackboxCurrent->poshold);
+        verticalHoldReadLog(&blackboxCurrent->poshold[PH_VERT_START]);
     }
     if (debugMode == DEBUG_POSHOLD_SHADOW) {
         posholdShadowReadLog(currentTimeUs, blackboxCurrent->debug);
@@ -1721,18 +1734,18 @@ static bool blackboxWriteSysinfo(void)
         BLACKBOX_PRINT_HEADER_LINE("P ratio", "%d",                         blackboxIInterval / blackboxPInterval);
         BLACKBOX_PRINT_HEADER_LINE("features", "%d",                        featureConfig()->enabledFeatures);
 #ifdef POSHOLD_SHADOW_ENABLED
-        BLACKBOX_PRINT_HEADER_LINE("poshold_gps_delay_ms", "%u", posholdShadowConfig()->gps_delay_ms);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_gps_vel_noise", "%u", posholdShadowConfig()->gps_velocity_noise_cms);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_declination", "%d", posholdShadowConfig()->declination_cdeg);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_p", "%u", posholdShadowConfig()->position_p);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_i", "%u", posholdShadowConfig()->position_i);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_d", "%u", posholdShadowConfig()->position_d);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_a", "%u", posholdShadowConfig()->position_a);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_max_angle", "%u", posholdShadowConfig()->max_angle);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_brake_max_angle", "%u", posholdShadowConfig()->brake_max_angle);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_brake_exit_speed", "%u", posholdShadowConfig()->brake_exit_speed);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_slew_max_speed", "%u", posholdShadowConfig()->slew_max_speed);
-        BLACKBOX_PRINT_HEADER_LINE("poshold_slew_deadband", "%u", posholdShadowConfig()->slew_deadband);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_gps_delay_ms", "%u", posholdShadowConfig()->gps_delay_ms);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_gps_vel_noise_mps_x100", "%u", posholdShadowConfig()->gps_velocity_noise_cms);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_declination_deg", "%d", posholdShadowConfig()->declination_deg);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_kp", "%u", posholdShadowConfig()->position_p);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_ki", "%u", posholdShadowConfig()->position_i);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_kd", "%u", posholdShadowConfig()->position_d);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_ka", "%u", posholdShadowConfig()->position_a);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_max_tilt_deg", "%u", posholdShadowConfig()->max_angle);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_brake_tilt_deg", "%u", posholdShadowConfig()->brake_max_angle);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_brake_exit_mps_x100", "%u", posholdShadowConfig()->brake_exit_speed);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_move_mps_x100", "%u", posholdShadowConfig()->slew_max_speed);
+        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_deadband_pct", "%u", posholdShadowConfig()->slew_deadband);
 #endif
         BLACKBOX_PRINT_HEADER_LINE("gyro_scale","0x%x",                     castFloatBytesToInt(1.0f));
 #if defined(USE_ACC)
@@ -2416,3 +2429,4 @@ void blackboxInit(void)
         blackboxSetState(BLACKBOX_STATE_DISABLED);
 }
 #endif
+

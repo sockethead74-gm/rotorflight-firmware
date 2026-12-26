@@ -49,8 +49,6 @@ static void applyAccelerationTrims(const flightDynamicsTrims_t *accelerationTrim
 
 void accUpdate(timeUs_t currentTimeUs, rollAndPitchTrims_t *rollAndPitchTrims)
 {
-    UNUSED(currentTimeUs);
-
     if (!acc.dev.readFn(&acc.dev)) {
         return;
     }
@@ -81,6 +79,7 @@ void accUpdate(timeUs_t currentTimeUs, rollAndPitchTrims_t *rollAndPitchTrims)
     }
 
     applyAccelerationTrims(accelerationRuntime.accelerationTrims);
+    acc.sampleTimeUs = currentTimeUs;
 
 #ifdef USE_IMU_SHADOW
     // A whole accumulation window must have been acquired outside calibration.
@@ -113,3 +112,4 @@ bool accGetAccumulationAverage(float *accumulationAverage)
 }
 
 #endif
+

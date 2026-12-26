@@ -38,3 +38,23 @@ typedef struct positionConfig_s {
 
 PG_DECLARE(positionConfig_t, positionConfig);
 
+
+// Separate experimental PG; stock position settings and layout stay unchanged.
+typedef struct verticalHoldConfig_s {
+    uint16_t engage_ms;    // entry blend duration in milliseconds
+    uint16_t hover_pitch; // nominal upright hover feedforward, tenths of a degree
+    uint16_t min_rpm;     // user-verified minimum operating headspeed; 0 disables
+    uint16_t kp, ki, kd;  // hundredths of physical-unit gains
+    uint16_t altitude_kp; // hundredths of 1/s
+    uint16_t max_v;       // cm/s
+    uint8_t aux;          // 1-indexed AUX channel, 0 disables
+    uint8_t max_tilt_deg; // upright inclination limit
+    uint16_t aux_min_us, aux_max_us;
+    int16_t min_pitch;    // tenths of a degree, signed
+    uint16_t deadband;    // tenths of a degree either side of captured neutral
+    uint16_t move_speed;  // cm/s, symmetric
+    uint8_t tilt_comp;    // percent
+} verticalHoldConfig_t;
+
+PG_DECLARE(verticalHoldConfig_t, verticalHoldConfig);
+

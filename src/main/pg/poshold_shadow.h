@@ -5,7 +5,7 @@ typedef struct {
     uint8_t reserved_enabled; // preserve legacy PG layout
     uint16_t gps_delay_ms;
     uint16_t gps_velocity_noise_cms;
-    int16_t declination_cdeg;
+    int16_t declination_deg;
     // Append only: pgLoad resets to defaults then copies the old prefix.
     uint8_t position_p, position_i, position_d, position_a, max_angle;
     uint8_t reserved_v07b_padding; // preserve old PG size and ignore old padding
@@ -15,5 +15,8 @@ typedef struct {
     uint8_t reserved_v09_padding;
     uint8_t brake_max_angle, slew_deadband;
     uint16_t brake_exit_speed, slew_max_speed;
+    uint8_t aux;
+    uint16_t aux_min_us, aux_max_us;
 } posholdShadowConfig_t;
 PG_DECLARE(posholdShadowConfig_t, posholdShadowConfig);
+

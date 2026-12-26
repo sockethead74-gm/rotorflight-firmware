@@ -36,6 +36,7 @@ typedef struct acc_s {
     uint32_t shadowLastSampleUs; // low 32 bits of successful ACC task time
     bool shadowWindowCalibrated;
 #endif
+    timeUs_t sampleTimeUs; // Last successfully processed accelerometer sample.
 } acc_t;
 
 extern acc_t acc;
@@ -53,3 +54,4 @@ void applyAccelerometerTrimsDelta(rollAndPitchTrims_t *rollAndPitchTrimsDelta);
 
 ADJFUN_DECLARE(ACC_TRIM_PITCH)
 ADJFUN_DECLARE(ACC_TRIM_ROLL)
+

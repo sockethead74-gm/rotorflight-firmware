@@ -17,8 +17,8 @@ bool gpsGetNativePvtLog(gpsNativePvt_t *out) {
     if (!havePvt) return false;
     *out=observation; return true;
 }
-static uint32_t words[32];
-static bool signedField[32];
+static uint32_t words[64];
+static bool signedField[64];
 static unsigned n;
 static uint8_t tag;
 void blackboxWrite(uint8_t b) { tag=b; }
@@ -75,3 +75,4 @@ int main(void)
     puts("PASS actual Blackbox G frame writer: field count, signedness, raw GPS, compass age, invalid/no PVT, full-rate time omission.");
     return 0;
 }
+

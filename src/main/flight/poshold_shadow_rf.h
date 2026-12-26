@@ -1,6 +1,7 @@
 /* GPL-3.0-or-later. Cooperative diagnostic API only. */
 #pragma once
 #include "flight/poshold_fusion.h"
+#include "flight/position.h"
 #ifdef POSHOLD_SHADOW_ENABLED
 // Explicit bench configuration. No automatic heading certification.
 // Changing config resets history and requires a healthy switch OFF then ON.
@@ -39,7 +40,7 @@ enum {
     PH_FLAGS, PH_IMU_SEQ, PH_IMU_AGE, PH_BIN_AGE, PH_GPS_AGE,
     PH_GPS_ACCEPTED, PH_GPS_REJECTED, PH_RESETS, PH_CLOCK_RESIDUAL,
     PH_TICK, PH_GPS_SEQ, PH_CTRL_TARGET_N, PH_CTRL_TARGET_E,
-    PH_CTRL_ROLL, PH_CTRL_PITCH, PH_CTRL_N, PH_CTRL_E, PH_CTRL_FLAGS, PH_LOG_COUNT
+    PH_CTRL_ROLL, PH_CTRL_PITCH, PH_CTRL_N, PH_CTRL_E, PH_CTRL_FLAGS, PH_CTRL_VEL_N, PH_CTRL_VEL_E, PH_VERT_START, PH_LOG_COUNT=PH_VERT_START+VH_LOG_COUNT
 };
 // Controller-specific flags. Targets in mm; angles in centidegrees.
 enum {
@@ -47,7 +48,8 @@ enum {
     PH_CTRL_VALID=1U<<3, PH_CTRL_PROVISIONAL=1U<<4, PH_CTRL_RX_OK=1U<<5,
     PH_CTRL_CONFLICT=1U<<6, PH_CTRL_NEED_OFF=1U<<7, PH_CTRL_ARMED=1U<<8,
     PH_CTRL_READY=1U<<9, PH_CTRL_LARGE_STICK=1U<<10, PH_CTRL_BRAKING=1U<<11,
-    PH_CTRL_RECOVERING=1U<<12, PH_CTRL_BENCH_APPLIED=1U<<13, PH_CTRL_FLIGHT_APPLIED=1U<<14, PH_CTRL_SLEWING=1U<<15
+    PH_CTRL_RECOVERING=1U<<12, PH_CTRL_BENCH_APPLIED=1U<<13, PH_CTRL_FLIGHT_APPLIED=1U<<14, PH_CTRL_SLEWING=1U<<15, PH_CTRL_ANGLE_FALLBACK=1U<<16
 };
 void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT]);
 #endif
+

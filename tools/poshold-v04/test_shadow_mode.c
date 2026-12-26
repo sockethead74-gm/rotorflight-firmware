@@ -6,6 +6,8 @@
 #include "flight/leveling.h"
 #include "flight/imu.h"
 #include "fc/rc.h"
+#include "rx/rx.h"
+#include "flight/hold_aux.h"
 #include "fc/runtime_config.h"
 #include "flight/failsafe.h"
 #include "msp/msp_box.h"
@@ -29,6 +31,7 @@ static float deflection[4],cosTilt=1.0f;
 uint8_t armingFlags;
 uint16_t flightModeFlags;
 float rcInput[MAX_SUPPORTED_RC_CHANNEL_COUNT];
+rxRuntimeState_t rxRuntimeState={.channelCount=MAX_SUPPORTED_RC_CHANNEL_COUNT};
 modeActivationCondition_t modeActivationConditions_SystemArray[MAX_MODE_ACTIVATION_CONDITION_COUNT];
 accelerometerConfig_t accelerometerConfig_System;
 static controlRateConfig_t rates;
@@ -51,8 +54,11 @@ void pinioSet(int index,bool on) { (void)index;(void)on;++pinioWrites; }
 void setTaskEnabled(taskId_e taskId,bool enabled) { (void)taskId;(void)enabled; }
 static void setSwitch(bool on)
 {
+    posholdShadowConfig_System.aux=2;
+    posholdShadowConfig_System.aux_min_us=1700;
+    posholdShadowConfig_System.aux_max_us=2100;
+    rcInput[CONTROL_CHANNEL_COUNT+1]=on?1950:1500;
     boxBitmask_t modes={0};
-    if (on) bitArraySet(&modes,BOXPOSHOLDSHADOW);
     rcModeUpdate(&modes);
 }
 
@@ -347,7 +353,7 @@ static void testModeIds(void)
     rcInput[CONTROL_CHANNEL_COUNT+1]=1500; updateActivatedModes();
     assert(!IS_RC_MODE_ACTIVE(BOXPOSHOLDSHADOW) && !IS_RC_MODE_ACTIVE(BOXARM));
     rcInput[CONTROL_CHANNEL_COUNT+1]=1950; updateActivatedModes();
-    assert(IS_RC_MODE_ACTIVE(BOXPOSHOLDSHADOW) && !IS_RC_MODE_ACTIVE(BOXARM));
+    assert(!IS_RC_MODE_ACTIVE(BOXPOSHOLDSHADOW) && !IS_RC_MODE_ACTIVE(BOXARM));
     pinioBoxConfig_t pc;
     memset(&pc,PERMANENT_ID_NONE,sizeof(pc));pc.permanentId[0]=58;
     pinioBoxInit(&pc);pinioWrites=0;pinioBoxUpdate(1000000);
@@ -356,7 +362,13 @@ static void testModeIds(void)
     assert(!IS_RC_MODE_ACTIVE(BOXPOSHOLDSHADOW));
     memset(modeActivationConditions_SystemArray,0,sizeof(modeActivationConditions_SystemArray));
     analyzeModeActivationConditions();setSwitch(false);
-    puts("PASS actual AUX range, permanent ID 58, bit 32, no linked ARM or PINIO output, debug mode name");
+    assert(holdAuxState(0,1700,2100,CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,true)==HOLD_AUX_INVALID);
+    float *v=&rcInput[CONTROL_CHANNEL_COUNT+1];
+    *v=1700; assert(holdAuxState(2,1700,2100,CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,true)==HOLD_AUX_ON);
+    *v=2100; assert(holdAuxState(2,1700,2100,CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,true)==HOLD_AUX_ON);
+    *v=2101; assert(holdAuxState(2,1700,2100,CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,true)==HOLD_AUX_OFF);
+    assert(holdAuxState(2,2100,1700,CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,true)==HOLD_AUX_INVALID);
+    puts("PASS legacy mode inert, CLI inclusive AUX range, invalid/disabled rejection and linked ARM isolation");
 }
 
 static uint32_t gateTime,gateSeq;
@@ -590,7 +602,7 @@ static void testProvisionalAndDelay(void)
     // Exercise 0 and 300ms latency, receipt jitter and uint32 clock wrap.
     for (unsigned pass=0;pass<2;pass++) {
         posholdShadowConfig_System=(posholdShadowConfig_t){
-            .gps_delay_ms=pass?300:0,.gps_velocity_noise_cms=5,.declination_cdeg=0,
+            .gps_delay_ms=pass?300:0,.gps_velocity_noise_cms=5,.declination_deg=0,
             .position_p=30,.position_i=30,.position_d=30,.position_a=30,.max_angle=25,.brake_max_angle=45,.brake_exit_speed=20,.slew_max_speed=650,.slew_deadband=2};
         posholdShadowInit();
         uint32_t t=UINT32_MAX-600000U;
@@ -732,11 +744,11 @@ static void testTuning(void)
     _Static_assert(offsetof(posholdShadowConfig_t,reserved_flight_enable)==16,"v0.8 padding must not enable flight");
     _Static_assert(offsetof(posholdShadowConfig_t,brake_max_angle)==18,"legacy v0.9 PG prefix");
     const posholdShadowConfig_t legacy={.gps_delay_ms=123,
-        .gps_velocity_noise_cms=17,.declination_cdeg=-345};
+        .gps_velocity_noise_cms=17,.declination_deg=-3};
     posholdShadowConfig_t cfg=pgResetTemplate_posholdShadowConfig;
     memcpy(&cfg,&legacy,offsetof(posholdShadowConfig_t,position_p));
     assert(cfg.gps_delay_ms==123 && cfg.gps_velocity_noise_cms==17 &&
-        cfg.declination_cdeg==-345 && cfg.position_p==30 && cfg.position_i==30 &&
+        cfg.declination_deg==-3 && cfg.position_p==30 && cfg.position_i==30 &&
         cfg.position_d==10 && cfg.position_a==10 && cfg.max_angle==25);
     sh_tuning_t t={.p=30,.i=30,.d=30,.a=30,.maxAngle=25,.brakeMaxAngle=45,.brakeExitSpeed=20,.slewMaxSpeed=650,.slewDeadband=2};
     sh_gains_t g;
@@ -883,6 +895,17 @@ static void testBenchAdapter(void)
     closeTo(angleModeApply(FD_PITCH,0),(pitch+3)*5,.001f);
     posholdShadowReadFusionLog(gateTime,log);
     assert((log[PH_CTRL_FLAGS]&PH_CTRL_FLIGHT_APPLIED) && !(log[PH_CTRL_FLAGS]&PH_CTRL_BENCH_APPLIED));
+    gpsValid=false; gateStep(1); testMicros=gateTime;
+    assert(posholdShouldForceAngle(gateTime));
+    assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
+    posholdShadowReadFusionLog(gateTime,log);
+    assert(log[PH_CTRL_FLAGS]&PH_CTRL_ANGLE_FALLBACK);
+    gpsValid=true; gateStep(80); testMicros=gateTime;
+    assert(posholdShouldForceAngle(gateTime));
+    assert(!posholdGetControlAngles(gateTime,&roll,&pitch));
+    setSwitch(false); assert(!posholdShouldForceAngle(gateTime));
+    gateStep(1); setSwitch(true); gateStep(2); testMicros=gateTime;
+    assert(posholdGetControlAngles(gateTime,&roll,&pitch));
     setSwitch(false);
     assert(!posholdShouldForceAngle(gateTime));
     closeTo(angleModeApply(FD_PITCH,0),15,.001f);
@@ -908,6 +931,7 @@ int main(void)
     rates.levelExpo[0]=rates.levelExpo[1]=30;
     accelerometerConfig_System.accelerometerTrims.values.roll=10;
     accelerometerConfig_System.accelerometerTrims.values.pitch=-20;
+    setSwitch(false);
     testTuning();testTuningAdapter();testLowG();testBetaflightGpsHold();testBraking();testSlew();testModeIds();testGateAndLog();testBins();testClock();testCoordinates();
     for (unsigned axis=0;axis<2;axis++) for (unsigned cardinal=0;cardinal<4;cardinal++) testDirection(axis,cardinal);
     testTimeouts();testHypotheticalController();testShadowSchedulerCatchUp();testProvisionalAndDelay();
@@ -915,3 +939,4 @@ int main(void)
     printf("PASS all fusion regressions; fusion state %zu bytes without replay history\n",sizeof(ps_fusion_t));
     return 0;
 }
+
