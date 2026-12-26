@@ -33,7 +33,7 @@ assert(hw[12]+256*hw[13]==670 and vw[18]+256*vw[19]==420)
 -- An older firmware returning 6.73 m/s rounds to 6.7 m/s.
 hw[12]=673%256;hw[13]=math.floor(673/256)
 assert(legacy.decode(h,hw)[8]==67)
-assert(#g.fields==25)
+assert(#g.fields==23)
 local values={}
 for i,k in ipairs(api.groups) do values[i]=api.defaults(k) end
 local ix={}
@@ -44,14 +44,18 @@ assert(values[4][ix.hold3d_baro_drift_tau_s]==0)
 assert(values[4][ix.hold3d_active]==0)
 assert(values[4][ix.hold3d_hover_pitch]==50 and not ix.hold3d_hover_inv and not ix.hold3d_hover_up)
 local encoded=assert(api.encode(g,values[4]))
-assert(#encoded==49)
+assert(#encoded==45)
 local decoded=assert(api.decode(g,encoded))
 for i,v in ipairs(values[4]) do assert(decoded[i]==v) end
 local bad=api.defaults(g)
 bad[ix.hold3d_align_collective_full_deg]=45
 assert(not api.encode(g,bad))
-bad=api.defaults(g);bad[ix.hold3d_braking_accel]=2001;assert(not api.encode(g,bad))
-bad=api.defaults(g);bad[ix.hold3d_min_pitch]=-40;assert(not api.encode(g,bad))
+bad=api.defaults(g);bad[ix.hold3d_braking_accel]=10001;assert(not api.encode(g,bad))
+bad=api.defaults(g);bad[ix.hold3d_slew_accel]=10001;assert(not api.encode(g,bad))
+bad=api.defaults(g);bad[ix.hold3d_braking_accel]=10000;bad[ix.hold3d_slew_accel]=10000
+local extreme=assert(api.decode(g,assert(api.encode(g,bad))))
+assert(extreme[ix.hold3d_braking_accel]==10000 and extreme[ix.hold3d_slew_accel]==10000)
+assert(not ix.hold3d_min_pitch and not ix.hold3d_max_pitch)
 local page=dofile(root.."/PAGES/hold3d.lua")
 page:read();assert(not page.readOnly)
 local edited={}
@@ -66,7 +70,7 @@ for _,f in ipairs(page.fields) do
 end
 assert(edited.b and edited.s and edited.d and edited.a and edited.h and edited.x and edited.z)
 page:write();assert(lastSave and lastSave[1],lastSave and lastSave[2])
-assert(committed and #lastCommit==101 and lastCommit[3]==3)
+assert(committed and #lastCommit==97 and lastCommit[3]==3)
 api.read(g,function(v)
     assert(v[ix.hold3d_braking_accel]==1200 and v[ix.hold3d_slew_accel]==250 and v[ix.hold3d_hover_pitch]==55)
 end,function() error("native read failed") end)

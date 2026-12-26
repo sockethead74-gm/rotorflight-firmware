@@ -30,7 +30,7 @@ static bool configOK(const h3cConfig_t *c) {
         c->pitchMin,c->pitchMax,c->maxXY,c->maxZ,c->minZ,c->deadbandXY,c->deadbandZ};
     for(unsigned j=0;j<sizeof(values)/sizeof(values[0]);j++) if(!imuShadowFinite(values[j])) return false;
     return c->kpPos>0&&c->kp>0&&c->ki>=0&&c->kd>=0&&c->kpZ>0&&c->kiZ>=0&&c->kdZ>=0&&c->brakingAccel>0&&c->slewAccel>0&&
-        c->brakingAccel<=20.0f&&c->slewAccel<=20.0f&&c->rate>0&&c->angularAccel>0&&c->alignStart<=90&&
+        c->brakingAccel<=100.0f&&c->slewAccel<=100.0f&&c->rate>0&&c->angularAccel>0&&c->alignStart<=90&&
         c->alignFull>=0&&c->alignFull<c->alignStart&&c->exitSpeed>0&&c->settle>0&&c->blend>=0&&
         c->hoverPitch>0&&c->pitchMin<0&&c->pitchMax>0&&c->pitchMin<=-c->hoverPitch&&
         c->pitchMax>=c->hoverPitch&&c->maxXY>=0&&c->maxZ>=0&&c->minZ>=0&&c->minZ<=c->maxZ&&
@@ -295,7 +295,8 @@ void hold3dControllerUpdate(timeUs_t now) {
         .exitSpeed=applied.hold3d_brake_exit_speed*.01f,.settle=applied.hold3d_settle_ms*.001f,
         .blend=applied.hold3d_engage_ms*.001f,
         .hoverPitch=applied.hold3d_hover_pitch*.1f,
-        .pitchMin=fmaxf(lo,applied.hold3d_min_pitch*.1f),.pitchMax=fminf(hi,applied.hold3d_max_pitch*.1f),
+        // Use the full configured collective travel; the mixer still enforces its limits.
+        .pitchMin=lo,.pitchMax=hi,
         .maxXY=applied.slew_max_speed_x10*.1f,.maxZ=v->move_speed_x10*.1f,.minZ=v->min_move_speed*.1f,
         .deadbandXY=applied.slew_deadband*.01f,.deadbandZ=v->deadband*.1f,
         .uprightOnly=applied.hold3d_upright_only,.verticalOnly=applied.hold3d_vertical_only,.adapt=applied.hold3d_hover_adapt

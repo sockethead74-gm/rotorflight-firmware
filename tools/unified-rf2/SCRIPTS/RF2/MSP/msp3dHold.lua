@@ -12,8 +12,8 @@ local native = {cmd=0x4F08, fields={
         { key="hold3d_vel_z_kp", kind="U16", min=1, max=1000, default=200, title="Vertical Kp", scale=100, unit="", section="Position & velocity gains" },
         { key="hold3d_vel_z_ki", kind="U16", min=0, max=1000, default=30, title="Vertical Ki", scale=100, unit="", section="Position & velocity gains" },
         { key="hold3d_vel_z_kd", kind="U16", min=0, max=1000, default=0, title="Vertical Kd", scale=100, unit="", section="Position & velocity gains" },
-        { key="hold3d_braking_accel", kind="U16", min=1, max=2000, default=1000, title="Braking accel", scale=100, unit=" m/s^2", section="Motion limits" },
-        { key="hold3d_slew_accel", kind="U16", min=1, max=2000, default=300, title="Slew accel", scale=100, unit=" m/s^2", section="Motion limits" },
+        { key="hold3d_braking_accel", kind="U16", min=1, max=10000, default=1000, title="Braking accel", scale=100, unit=" m/s^2", section="Motion limits" },
+        { key="hold3d_slew_accel", kind="U16", min=1, max=10000, default=300, title="Slew accel", scale=100, unit=" m/s^2", section="Motion limits" },
         { key="hold3d_max_angular_rate", kind="U16", min=1, max=500, default=300, title="Max angular rate", scale=1, unit=" deg/s", section="Motion limits" },
         { key="hold3d_max_angular_accel", kind="U16", min=1, max=5000, default=1500, title="Max angular accel", scale=1, unit=" deg/s^2", section="Motion limits" },
         { key="hold3d_brake_exit_speed", kind="U16", min=1, max=200, default=30, title="Brake exit speed", scale=100, unit=" m/s", section="Motion limits" },
@@ -22,8 +22,6 @@ local native = {cmd=0x4F08, fields={
         { key="hold3d_align_collective_start_deg", kind="U16", min=1, max=90, default=45, title="Collective start", scale=1, unit=rf2.units.degrees, section="Collective & recovery" },
         { key="hold3d_align_collective_full_deg", kind="U16", min=0, max=89, default=15, title="Collective full", scale=1, unit=rf2.units.degrees, section="Collective & recovery" },
         { key="hold3d_hover_pitch", kind="U16", min=1, max=200, default=50, title="Hover collective", scale=10, unit=rf2.units.degrees, section="Collective & recovery" },
-        { key="hold3d_min_pitch", kind="S16", min=-200, max=-1, default=-100, title="Min collective", scale=10, unit=rf2.units.degrees, section="Collective & recovery" },
-        { key="hold3d_max_pitch", kind="S16", min=1, max=200, default=100, title="Max collective", scale=10, unit=rf2.units.degrees, section="Collective & recovery" },
         { key="hold3d_min_rpm", kind="U16", min=1, max=6000, default=1000, title="Min headspeed", scale=1, unit=" RPM", section="Collective & recovery" },
         { key="hold3d_baro_drift_tau_s", kind="U16", min=0, max=600, default=0, title="GPS altitude tau", scale=1, unit=" s", section="Estimator (0 = off)" },
 }}
@@ -40,14 +38,12 @@ local function encode(g,values)
         bytes[#bytes+1]=x%256
         if f.kind~="U8" then bytes[#bytes+1]=math.floor(x/256) end
     end
-    if v.hold3d_align_collective_full_deg>=v.hold3d_align_collective_start_deg or
-       v.hold3d_hover_pitch>v.hold3d_max_pitch or
-       v.hold3d_hover_pitch> -v.hold3d_min_pitch then return nil end
+    if v.hold3d_align_collective_full_deg>=v.hold3d_align_collective_start_deg then return nil end
     return bytes
 end
 local function decode(g,bytes)
     if g~=native then return legacy.decode(g,bytes) end
-    if type(bytes)~="table" or #bytes~=49 or bytes[1]~=85 or bytes[2]~=80 or bytes[3]~=3 then return nil end
+    if type(bytes)~="table" or #bytes~=45 or bytes[1]~=85 or bytes[2]~=80 or bytes[3]~=3 then return nil end
     local v,p={},4
     for i,f in ipairs(g.fields) do
         local x=bytes[p];p=p+1
@@ -84,7 +80,7 @@ local function commit(values,ok,fail)
         if not bytes then fail();return end
         for i=4,#bytes do payload[#payload+1]=bytes[i] end
     end
-    if #payload~=101 then fail();return end
+    if #payload~=97 then fail();return end
     request(0x4F09,payload,{},function()
         if rf2.runningInSimulator then
             for gi,g in ipairs(groups) do simulated[g.cmd]=values[gi] end

@@ -27,9 +27,7 @@ PG_REGISTER_WITH_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig, PG_P
     .hold3d_brake_exit_speed = 30, \
     .hold3d_settle_ms = 300, \
     .hold3d_engage_ms = 200, \
-    .hold3d_hover_pitch = 50, \
-    .hold3d_min_pitch = -100, \
-    .hold3d_max_pitch = 100,
+    .hold3d_hover_pitch = 50,
 #else
 #define HOLD3D_DRIFT_DEFAULT
 #endif

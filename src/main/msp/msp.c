@@ -1386,8 +1386,6 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_align_collective_start_deg);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_align_collective_full_deg);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_hover_pitch);
-        sbufWriteS16(dst, posholdShadowConfig()->hold3d_min_pitch);
-        sbufWriteS16(dst, posholdShadowConfig()->hold3d_max_pitch);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_min_rpm);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_baro_drift_tau_s);
         break;
@@ -3993,13 +3991,13 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
     case MSP2_COMMIT_3D_HOLD_CONFIG:
 #endif
     case MSP2_COMMIT_UNIFIED_CONFIG: {
-        // UP2 is unchanged. UP3 appends exactly 46 bytes of native settings.
+        // UP2 is unchanged. UP3 appends exactly 42 bytes of native settings.
 #ifdef USE_3D_HOLD
         const bool native = cmdMSP == MSP2_COMMIT_3D_HOLD_CONFIG;
 #else
         const bool native = false;
 #endif
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != (native ? 101 : 55) ||
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != (native ? 97 : 55) ||
             sbufReadU8(src) != 'U' || sbufReadU8(src) != 'P' || sbufReadU8(src) != (native ? 3 : 2)) {
             return MSP_RESULT_ERROR;
         }
@@ -4119,8 +4117,6 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
             horizontal.hold3d_align_collective_start_deg = sbufReadU16(src);
             horizontal.hold3d_align_collective_full_deg = sbufReadU16(src);
             horizontal.hold3d_hover_pitch = sbufReadU16(src);
-            horizontal.hold3d_min_pitch = sbufReadS16(src);
-            horizontal.hold3d_max_pitch = sbufReadS16(src);
             horizontal.hold3d_min_rpm = sbufReadU16(src);
             horizontal.hold3d_baro_drift_tau_s = sbufReadU16(src);
             if (horizontal.hold3d_active > 1 ||
@@ -4138,9 +4134,9 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
                 horizontal.hold3d_vel_z_ki > 1000 ||
                 horizontal.hold3d_vel_z_kd > 1000 ||
                 horizontal.hold3d_braking_accel < 1 ||
-                horizontal.hold3d_braking_accel > 2000 ||
+                horizontal.hold3d_braking_accel > 10000 ||
                 horizontal.hold3d_slew_accel < 1 ||
-                horizontal.hold3d_slew_accel > 2000 ||
+                horizontal.hold3d_slew_accel > 10000 ||
                 horizontal.hold3d_max_angular_rate < 1 ||
                 horizontal.hold3d_max_angular_rate > 500 ||
                 horizontal.hold3d_max_angular_accel < 1 ||
@@ -4155,16 +4151,10 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
                 horizontal.hold3d_align_collective_full_deg > 89 ||
                 horizontal.hold3d_hover_pitch < 1 ||
                 horizontal.hold3d_hover_pitch > 200 ||
-                horizontal.hold3d_min_pitch < -200 ||
-                horizontal.hold3d_min_pitch > -1 ||
-                horizontal.hold3d_max_pitch < 1 ||
-                horizontal.hold3d_max_pitch > 200 ||
                 horizontal.hold3d_min_rpm < 1 ||
                 horizontal.hold3d_min_rpm > 6000 ||
                 horizontal.hold3d_baro_drift_tau_s > 600 ||
-                horizontal.hold3d_align_collective_full_deg >= horizontal.hold3d_align_collective_start_deg ||
-                horizontal.hold3d_hover_pitch > horizontal.hold3d_max_pitch ||
-                horizontal.hold3d_hover_pitch > -horizontal.hold3d_min_pitch) {
+                horizontal.hold3d_align_collective_full_deg >= horizontal.hold3d_align_collective_start_deg) {
                 return MSP_RESULT_ERROR;
             }
         }

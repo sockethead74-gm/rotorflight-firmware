@@ -42,8 +42,8 @@ typedef struct {
     uint16_t hold3d_engage_ms;
     uint16_t hold3d_hover_pitch; // symmetric magnitude, tenths of a degree
     uint16_t reserved_hold3d_hover_inv; // retain parameter-group offsets
-    int16_t hold3d_min_pitch;
-    int16_t hold3d_max_pitch;
+    int16_t reserved_hold3d_min_pitch; // retain parameter-group offsets
+    int16_t reserved_hold3d_max_pitch;
 #endif
     uint16_t slew_max_speed_x10; // tenths of m/s
 } posholdShadowConfig_t;

@@ -57,7 +57,15 @@ int main(void) {
     assert(fabsf(s.pitch-negativeMagnitude)<.001f);
     i.v[2]=3;assert(h3cStep(&s,&c,&i));
     assert(s.sign==-1 && s.thrustSign==-1 && s.pitch<0 && s.alignment<.01f);
-    c.uprightOnly=true;c.kiZ=.3f;c.blend=.2f;
+    // The configured acceleration ceiling can reach 100 m/s², but pitch
+    // saturates at the airframe-specific bounds, not a separate hold limit.
+    c=config();c.brakingAccel=100;c.slewAccel=100;c.pitchMin=-12;c.pitchMax=14;c.blend=0;
+    i=upright();i.v[2]=60;h3cReset(&s);
+    assert(h3cStep(&s,&c,&i));assert(fabsf(s.accel[2]+100)<.001f && s.pitch==-12 && s.saturated);
+    i.v[2]=-60;h3cReset(&s);
+    assert(h3cStep(&s,&c,&i));assert(fabsf(s.accel[2]-100)<.001f && s.pitch==14 && s.saturated);
+    c.brakingAccel=100.01f;h3cReset(&s);assert(!h3cStep(&s,&c,&i));
+    c=config();c.uprightOnly=true;c.kiZ=.3f;c.blend=.2f;
     i=upright();i.v[0]=3;h3cReset(&s);
     assert(h3cStep(&s,&c,&i));
     assert(s.accel[0]<0 && s.rate[1]<0 && s.mode!=H3C_HOLD);
