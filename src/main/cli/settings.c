@@ -1743,7 +1743,8 @@ const clivalue_t valueTable[] = {
 
 // Experimental vertical shadow (no actuator authority)
     { "vert_shadow_hover_pitch", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 3000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, hover_pitch) },
-    { "vert_shadow_max_correction", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 1500 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, max_correction) },
+    { "vert_hold_engage_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 2000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, engage_ms) },
+    { "vert_hold_active", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, active) },
     { "vert_shadow_min_rpm", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 10000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, min_rpm) },
     { "vert_shadow_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, kp) },
     { "vert_shadow_ki", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_VERTICAL_SHADOW, offsetof(verticalShadowConfig_t, ki) },

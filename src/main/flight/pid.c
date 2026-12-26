@@ -50,6 +50,7 @@
 #include "fc/rc_rates.h"
 #include "fc/runtime_config.h"
 
+#include "flight/position.h"
 #include "flight/imu.h"
 #include "flight/mixer.h"
 #include "flight/rescue.h"
@@ -856,8 +857,10 @@ static void pidApplyCollective(void)
 {
     float collective = getSetpoint(FD_COLL);
 
-    // Apply rescue (override)
+    // Apply vertical hold then preserve stock rescue priority.
+    collective = verticalHoldApply(collective);
     collective = rescueApply(FD_COLL, collective);
+    DEBUG_SET(DEBUG_VERTICAL_PID, 6, lrintf(collective * 1.2f)); // actual stabilized collective, centidegrees
 
     pid.collective = collective / 1000;
 }

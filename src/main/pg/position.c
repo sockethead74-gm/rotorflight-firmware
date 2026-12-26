@@ -37,15 +37,16 @@ PG_RESET_TEMPLATE(positionConfig_t, positionConfig,
     .vario_lpf = 50,
 );
 
-PG_REGISTER_WITH_RESET_TEMPLATE(verticalShadowConfig_t, verticalShadowConfig, PG_VERTICAL_SHADOW, 2);
+PG_REGISTER_WITH_RESET_TEMPLATE(verticalShadowConfig_t, verticalShadowConfig, PG_VERTICAL_SHADOW, 3);
 PG_RESET_TEMPLATE(verticalShadowConfig_t, verticalShadowConfig,
     .hover_pitch = 500,
-    .max_correction = 500,
-    .min_rpm = 0,
+    .engage_ms = 200,
+    .min_rpm = 1300,
     .kp = 150,
     .ki = 50,
     .kd = 0,
     .altitude_kp = 100,
     .max_v = 50,
-    .aux = 0,
+    .aux = 7,
+    .active = 0,
 );

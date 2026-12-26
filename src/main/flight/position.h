@@ -25,3 +25,6 @@ float getVario(void);
 
 int getEstimatedAltitudeCm(void);
 int getEstimatedVarioCms(void);
+
+// Collective setpoint units, returns manual unchanged when hold is inactive.
+float verticalHoldApply(float manual);

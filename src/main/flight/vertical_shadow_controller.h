@@ -1,5 +1,5 @@
 /*
- * Experimental vertical controller, shadow only. No actuator interfaces.
+ * Experimental upright vertical controller. No hardware interfaces.
  * GPL-3.0-or-later; units: m, s, m/s, m/s^2, blade-pitch degrees.
  */
 #pragma once
@@ -8,7 +8,7 @@
 
 typedef enum { VS_OFF, VS_BRAKE, VS_HOLD, VS_LOCKOUT } vsMode_e;
 typedef struct {
-    float kp, ki, kd, altitudeKp, maxVelocity, maxCorrection;
+    float kp, ki, kd, altitudeKp, maxVelocity;
     float minPitch, maxPitch; // active profile/mixer intersection in degrees
     float hoverPitch; // fixed configured nominal upright hover feedforward, degrees
 } vsConfig_t;
@@ -21,6 +21,7 @@ typedef struct {
     bool hoverValid, observedOff, limited;
     float hover;
     float targetZ, targetV, settle, integral, filteredAccel;
+    float engagePitch;
     float p, i, d, correction, command;
 } vsController_t;
 
@@ -53,7 +54,7 @@ static inline float vsOutside(float value, float lo, float hi)
 
 static inline void vsClearOutput(vsController_t *s)
 {
-    s->targetV = s->targetZ = s->settle = s->integral = 0;
+    s->targetV = s->targetZ = s->settle = s->integral = s->engagePitch = 0;
     s->p = s->i = s->d = s->correction = s->command = 0;
     s->limited = false;
 }
@@ -67,7 +68,7 @@ static inline void vsControllerStep(vsController_t *s, const vsConfig_t *c, cons
         c->minPitch < c->maxPitch && c->hoverPitch >= c->minPitch && c->hoverPitch <= c->maxPitch;
     s->hover = s->hoverValid ? c->hoverPitch : 0;
     // Invalid data cannot enter the controller or generate a shadow request.
-    const bool valid = s->hoverValid && isfinite(c->maxCorrection) && c->maxCorrection > 0 && in->switchValid && in->eligible && isfinite(in->dt) && in->dt > 0 && in->dt <= 0.1f &&
+    const bool valid = s->hoverValid && in->switchValid && in->eligible && isfinite(in->dt) && in->dt > 0 && in->dt <= 0.1f &&
         isfinite(in->z) && isfinite(in->v) && isfinite(in->a) && isfinite(in->manualPitch) &&
         isfinite(c->minPitch) && isfinite(c->maxPitch) && c->minPitch < c->maxPitch && c->maxPitch > 0;
     if (!valid) {
@@ -108,6 +109,7 @@ static inline void vsControllerStep(vsController_t *s, const vsConfig_t *c, cons
         // Start braking without cancelling P/D feedback to match pilot pitch.
         // Normal conditional integration begins below, including this step.
         s->integral = 0;
+        s->engagePitch = vsClamp(in->manualPitch, c->minPitch, c->maxPitch);
     }
     if (s->mode == VS_BRAKE) {
         s->targetV = 0;
@@ -120,10 +122,9 @@ static inline void vsControllerStep(vsController_t *s, const vsConfig_t *c, cons
     if (s->mode == VS_HOLD) {
         s->targetV = vsClamp(c->altitudeKp * (s->targetZ - in->z), -c->maxVelocity, c->maxVelocity);
     }
-    // Intersect the configured hover-relative correction envelope with the
-    // live (possibly asymmetric) command bounds.
-    const float correctionMin = fmaxf(-c->maxCorrection, c->minPitch - s->hover);
-    const float correctionMax = fminf(c->maxCorrection, c->maxPitch - s->hover);
+    // Use the entire upright collective range, not a symmetric hover envelope.
+    const float correctionMin = c->minPitch - s->hover;
+    const float correctionMax = c->maxPitch - s->hover;
     const float error = s->targetV - in->v;
     s->p = c->kp * error;
     s->d = -c->kd * s->filteredAccel;
@@ -133,7 +134,7 @@ static inline void vsControllerStep(vsController_t *s, const vsConfig_t *c, cons
     if (c->ki <= 0) s->integral = 0;
     else if (!((current >= correctionMax && delta > 0) ||
                (current <= correctionMin && delta < 0))) {
-        const float next = vsClamp(s->integral + delta, -c->maxCorrection, c->maxCorrection);
+        const float next = vsClamp(s->integral + delta, correctionMin, correctionMax);
         const float before = s->p + s->d + next;
         if (vsOutside(before, correctionMin, correctionMax) <= vsOutside(current, correctionMin, correctionMax)) {
             s->integral = next;
@@ -144,4 +145,12 @@ static inline void vsControllerStep(vsController_t *s, const vsConfig_t *c, cons
     s->correction = vsClamp(raw, correctionMin, correctionMax);
     s->limited = fabsf(raw - s->correction) > 0.00001f;
     s->command = vsClamp(s->hover + s->correction, c->minPitch, c->maxPitch);
+}
+
+// Blend only on entry. On release the caller bypasses the controller entirely.
+static inline float vsBlendPitch(float entry, float command, unsigned elapsedUs, unsigned durationMs,
+                                 float minPitch, float maxPitch)
+{
+    const float mix = durationMs ? vsClamp(elapsedUs / (durationMs * 1000.0f), 0, 1) : 1;
+    return vsClamp(entry + mix * (command - entry), minPitch, maxPitch);
 }
