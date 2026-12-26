@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include "flight/position_controller.h"
 static h3cConfig_t config(void) {
-    return (h3cConfig_t){.kpPos=1,.kp=2,.ki=.3f,.kpZ=2,.kiZ=.3f,.accel=3,.decel=3,
+    return (h3cConfig_t){.kpPos=1,.kp=2,.ki=.3f,.kpZ=2,.kiZ=.3f,.brakingAccel=10,.slewAccel=3,
         .rate=300,.angularAccel=1500,.alignStart=45,.alignFull=15,.exitSpeed=.3f,.settle=.3f,
         .blend=.2f,.hoverUp=5,.hoverInv=6,.pitchMin=-10,.pitchMax=10,.maxXY=5,.maxZ=5,
         .minZ=.3f,.deadbandXY=.02f,.deadbandZ=3,.uprightOnly=true};
@@ -17,7 +17,22 @@ int main(void) {
     h3cReset(&s);
     for(unsigned k=0;k<100;k++) assert(h3cStep(&s,&c,&i));
     assert(s.mode==H3C_HOLD && fabsf(s.pitch-5)<.01f);
-    i.v[0]=3;h3cReset(&s);
+    assert(s.established);
+    // A: after first capture, use slew limit in all axes, including stick release.
+    i.cyclic[0]=1; i.cyclic[1]=1; i.pitch=10;
+    assert(h3cStep(&s,&c,&i));assert(s.mode==H3C_SLEW);
+    assert(hypotf(hypotf(s.accel[0],s.accel[1]),s.accel[2])<=3.001f);
+    i.cyclic[0]=i.cyclic[1]=0;i.pitch=5;i.v[0]=12;
+    assert(h3cStep(&s,&c,&i));assert(s.established);
+    assert(hypotf(hypotf(s.accel[0],s.accel[1]),s.accel[2])<=3.001f);
+    // Initial fast motion uses the 10 m/s² cap, not the slew cap.
+    i=upright();i.v[0]=12;h3cReset(&s);
+    assert(h3cStep(&s,&c,&i));assert(!s.established);
+    assert(fabsf(s.accel[0]+10)<.001f);
+    // Upward travel must not provoke an earth-down thrust command.
+    i=upright();i.v[2]=12;h3cReset(&s);
+    assert(h3cStep(&s,&c,&i));assert(s.thrust[2]>=0 && s.saturated && fabsf(s.pitch)<.001f);
+    i=upright();i.v[0]=3;h3cReset(&s);
     assert(h3cStep(&s,&c,&i));
     assert(s.accel[0]<0 && s.rate[1]<0 && s.mode!=H3C_HOLD);
     assert(hypotf(s.rate[0],s.rate[1])<=7.501f);

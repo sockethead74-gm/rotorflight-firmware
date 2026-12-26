@@ -19,6 +19,7 @@ if rf2.apiVersion >= 12.09 then
     addPage("showBattery", "Battery", "battery", true)
     addPage("showSmartFuel", "Smart Fuel", "smartfuel", true)
     addPage("showUnifiedHold", "Position Hold", "unified_hold", true)
+    addPage("show3DHold", "3D Hold", "hold3d", true)
 end
 addPage("showServos", "Servos", "servos", true)
 addPage("showMixer", "Mixer", "mixer", true)

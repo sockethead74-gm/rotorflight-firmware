@@ -4,7 +4,7 @@
 #include <stdint.h>
 typedef enum { H3C_OFF, H3C_ALIGN, H3C_BRAKE, H3C_HOLD, H3C_SLEW } h3cMode_t;
 typedef struct {
-    float kpPos,kp,ki,kd,kpZ,kiZ,kdZ,accel,decel,rate,angularAccel,alignStart,alignFull,exitSpeed,settle,blend;
+    float kpPos,kp,ki,kd,kpZ,kiZ,kdZ,brakingAccel,slewAccel,rate,angularAccel,alignStart,alignFull,exitSpeed,settle,blend;
     float hoverUp,hoverInv,pitchMin,pitchMax,maxXY,maxZ,minZ,deadbandXY,deadbandZ;
     bool uprightOnly,verticalOnly,adapt;
 } h3cConfig_t;
@@ -17,7 +17,7 @@ typedef struct {
     float sign, target[3], vref[3], integral[3], accel[3], thrust[3], rate[2], pitch;
     float alignment,authority,settled,elapsed,hover,engagePitch;
     float neutralPitch;
-    bool neutralReady, saturated, valid;
+    bool established, neutralReady, saturated, valid;
 } h3cState_t;
 void h3cReset(h3cState_t *s);
 bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *in);

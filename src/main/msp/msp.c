@@ -1360,6 +1360,39 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
 #endif
 
 #if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
+#ifdef USE_3D_HOLD
+    case MSP2_GET_3D_HOLD_CONFIG:
+        sbufWriteU8(dst, 'U');
+        sbufWriteU8(dst, 'P');
+        sbufWriteU8(dst, 3);
+        sbufWriteU8(dst, posholdShadowConfig()->hold3d_active);
+        sbufWriteU8(dst, posholdShadowConfig()->hold3d_upright_only);
+        sbufWriteU8(dst, posholdShadowConfig()->hold3d_vertical_only);
+        sbufWriteU8(dst, posholdShadowConfig()->hold3d_hover_adapt);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_pos_kp);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_vel_kp);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_vel_ki);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_vel_kd);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_vel_z_kp);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_vel_z_ki);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_vel_z_kd);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_braking_accel);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_slew_accel);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_max_angular_rate);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_max_angular_accel);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_brake_exit_speed);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_settle_ms);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_engage_ms);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_align_collective_start_deg);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_align_collective_full_deg);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_hover_up);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_hover_inv);
+        sbufWriteS16(dst, posholdShadowConfig()->hold3d_min_pitch);
+        sbufWriteS16(dst, posholdShadowConfig()->hold3d_max_pitch);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_min_rpm);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_baro_drift_tau_s);
+        break;
+#endif
     case MSP2_GET_HORIZ_HOLD:
         sbufWriteU8(dst, 'U');
         sbufWriteU8(dst, 'P');
@@ -3957,10 +3990,18 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         break;
 
 #if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS) && defined(USE_BARO) && defined(USE_MOTOR)
+#ifdef USE_3D_HOLD
+    case MSP2_COMMIT_3D_HOLD_CONFIG:
+#endif
     case MSP2_COMMIT_UNIFIED_CONFIG: {
-        // UP2: one complete transaction; reject legacy group writes and invalid/armed requests.
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != 55 ||
-            sbufReadU8(src) != 'U' || sbufReadU8(src) != 'P' || sbufReadU8(src) != 2) {
+        // UP2 is unchanged. UP3 appends exactly 48 bytes of native settings.
+#ifdef USE_3D_HOLD
+        const bool native = cmdMSP == MSP2_COMMIT_3D_HOLD_CONFIG;
+#else
+        const bool native = false;
+#endif
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != (native ? 103 : 55) ||
+            sbufReadU8(src) != 'U' || sbufReadU8(src) != 'P' || sbufReadU8(src) != (native ? 3 : 2)) {
             return MSP_RESULT_ERROR;
         }
         posholdShadowConfig_t horizontal = *posholdShadowConfig();
@@ -4054,6 +4095,84 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
             throttle_threshold > 100) {
             return MSP_RESULT_ERROR;
         }
+#ifdef USE_3D_HOLD
+        if (native) {
+            horizontal.hold3d_active = sbufReadU8(src);
+            horizontal.hold3d_upright_only = sbufReadU8(src);
+            horizontal.hold3d_vertical_only = sbufReadU8(src);
+            horizontal.hold3d_hover_adapt = sbufReadU8(src);
+            horizontal.hold3d_pos_kp = sbufReadU16(src);
+            horizontal.hold3d_vel_kp = sbufReadU16(src);
+            horizontal.hold3d_vel_ki = sbufReadU16(src);
+            horizontal.hold3d_vel_kd = sbufReadU16(src);
+            horizontal.hold3d_vel_z_kp = sbufReadU16(src);
+            horizontal.hold3d_vel_z_ki = sbufReadU16(src);
+            horizontal.hold3d_vel_z_kd = sbufReadU16(src);
+            horizontal.hold3d_braking_accel = sbufReadU16(src);
+            horizontal.hold3d_slew_accel = sbufReadU16(src);
+            horizontal.hold3d_max_angular_rate = sbufReadU16(src);
+            horizontal.hold3d_max_angular_accel = sbufReadU16(src);
+            horizontal.hold3d_brake_exit_speed = sbufReadU16(src);
+            horizontal.hold3d_settle_ms = sbufReadU16(src);
+            horizontal.hold3d_engage_ms = sbufReadU16(src);
+            horizontal.hold3d_align_collective_start_deg = sbufReadU16(src);
+            horizontal.hold3d_align_collective_full_deg = sbufReadU16(src);
+            horizontal.hold3d_hover_up = sbufReadU16(src);
+            horizontal.hold3d_hover_inv = sbufReadU16(src);
+            horizontal.hold3d_min_pitch = sbufReadS16(src);
+            horizontal.hold3d_max_pitch = sbufReadS16(src);
+            horizontal.hold3d_min_rpm = sbufReadU16(src);
+            horizontal.hold3d_baro_drift_tau_s = sbufReadU16(src);
+            if (horizontal.hold3d_active > 1 ||
+                horizontal.hold3d_upright_only > 1 ||
+                horizontal.hold3d_vertical_only > 1 ||
+                horizontal.hold3d_hover_adapt > 1 ||
+                horizontal.hold3d_pos_kp < 1 ||
+                horizontal.hold3d_pos_kp > 1000 ||
+                horizontal.hold3d_vel_kp < 1 ||
+                horizontal.hold3d_vel_kp > 1000 ||
+                horizontal.hold3d_vel_ki > 1000 ||
+                horizontal.hold3d_vel_kd > 1000 ||
+                horizontal.hold3d_vel_z_kp < 1 ||
+                horizontal.hold3d_vel_z_kp > 1000 ||
+                horizontal.hold3d_vel_z_ki > 1000 ||
+                horizontal.hold3d_vel_z_kd > 1000 ||
+                horizontal.hold3d_braking_accel < 1 ||
+                horizontal.hold3d_braking_accel > 2000 ||
+                horizontal.hold3d_slew_accel < 1 ||
+                horizontal.hold3d_slew_accel > 2000 ||
+                horizontal.hold3d_max_angular_rate < 1 ||
+                horizontal.hold3d_max_angular_rate > 500 ||
+                horizontal.hold3d_max_angular_accel < 1 ||
+                horizontal.hold3d_max_angular_accel > 5000 ||
+                horizontal.hold3d_brake_exit_speed < 1 ||
+                horizontal.hold3d_brake_exit_speed > 200 ||
+                horizontal.hold3d_settle_ms < 5 ||
+                horizontal.hold3d_settle_ms > 3000 ||
+                horizontal.hold3d_engage_ms > 3000 ||
+                horizontal.hold3d_align_collective_start_deg < 1 ||
+                horizontal.hold3d_align_collective_start_deg > 90 ||
+                horizontal.hold3d_align_collective_full_deg > 89 ||
+                horizontal.hold3d_hover_up < 1 ||
+                horizontal.hold3d_hover_up > 200 ||
+                horizontal.hold3d_hover_inv < 1 ||
+                horizontal.hold3d_hover_inv > 200 ||
+                horizontal.hold3d_min_pitch < -200 ||
+                horizontal.hold3d_min_pitch > -1 ||
+                horizontal.hold3d_max_pitch < 1 ||
+                horizontal.hold3d_max_pitch > 200 ||
+                horizontal.hold3d_min_rpm < 1 ||
+                horizontal.hold3d_min_rpm > 6000 ||
+                horizontal.hold3d_baro_drift_tau_s > 600 ||
+                horizontal.hold3d_align_collective_full_deg >= horizontal.hold3d_align_collective_start_deg ||
+                horizontal.hold3d_hover_up > horizontal.hold3d_max_pitch ||
+                horizontal.hold3d_hover_inv > -horizontal.hold3d_min_pitch) {
+                return MSP_RESULT_ERROR;
+            }
+        }
+#endif
+        // Validate the entire message before writing any parameter or EEPROM.
+        if (sbufBytesRemaining(src) != 0 || ARMING_FLAG(ARMED)) return MSP_RESULT_ERROR;
         *posholdShadowConfigMutable() = horizontal;
         *verticalHoldConfigMutable() = vertical;
         motorConfigMutable()->dshotThrottleDeadband = dshotThrottleDeadband;

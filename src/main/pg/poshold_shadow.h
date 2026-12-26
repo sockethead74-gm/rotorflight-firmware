@@ -30,8 +30,8 @@ typedef struct {
     uint16_t hold3d_vel_z_kp;
     uint16_t hold3d_vel_z_ki;
     uint16_t hold3d_vel_z_kd;
-    uint16_t hold3d_max_accel;
-    uint16_t hold3d_max_decel;
+    uint16_t hold3d_slew_accel;
+    uint16_t hold3d_braking_accel;
     uint16_t hold3d_max_angular_rate;
     uint16_t hold3d_max_angular_accel;
     uint16_t hold3d_align_collective_start_deg;

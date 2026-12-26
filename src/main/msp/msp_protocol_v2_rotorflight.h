@@ -25,3 +25,6 @@
 #define MSP2_GET_THROTTLE_CONFIG          0x4F04
 #define MSP2_SET_THROTTLE_CONFIG          0x4F05 // reserved UP1, rejected in UP2
 #define MSP2_COMMIT_UNIFIED_CONFIG        0x4F06 // UP2 atomic all-group write and save
+
+#define MSP2_GET_3D_HOLD_CONFIG            0x4F08 // UP3 native settings
+#define MSP2_COMMIT_3D_HOLD_CONFIG         0x4F09 // UP3 atomic legacy + native + throttle
