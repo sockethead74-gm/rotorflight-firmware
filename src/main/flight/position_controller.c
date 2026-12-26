@@ -18,15 +18,6 @@ static bool limit3(float v[3],float max) {
     for(unsigned j=0;j<3;j++) v[j]*=scale;
     return true;
 }
-// With a latched upright/inverted hover sign, never command an earth-down
-// thrust vector. Only the unattainable downward component is saturated;
-// the configured 3D net-acceleration magnitude remains an independent cap.
-static bool limitAccel(float a[3],float max) {
-    bool limited=limit3(a,max);
-    const float down=-H3C_G;
-    if(a[2]<down) {a[2]=down;limited=true;}
-    return limited;
-}
 static bool limitXY(float v[3],float max) {
     const float len=hypotf(v[0],v[1]);
     if (len<=max || len<=1e-6f) return false;
@@ -70,6 +61,21 @@ static void rotorAxisBody(const h3cInput_t *i,const float thrust[3],float sign,f
         for(unsigned k=0;k<3;k++) body[j]+=i->r[k][j]*thrust[k]*sign/len;
     }
 }
+// The force F has two equivalent rotor-axis solutions: +F with positive
+// collective, or -F with negative collective. Select the axis in the latched
+// recovery hemisphere. A narrow near-horizontal hysteresis band holds the
+// preceding polarity to prevent chatter at the ambiguous hemisphere boundary.
+// At zero force, collective is zero and the latched hover axis is used.
+static float thrustPolarity(const h3cState_t *s,const h3cInput_t *i,const float thrust[3],float len) {
+    if(len<0.01f) return 0;
+    const float up=thrust[2]/len;
+    if(up>0.05f) return s->sign;
+    if(up< -0.05f) return -s->sign;
+    if(s->thrustSign!=0) return s->thrustSign;
+    const float dot=(i->r[0][2]*thrust[0]+i->r[1][2]*thrust[1]+i->r[2][2]*thrust[2])/len;
+    if(fabsf(dot)<0.001f) return up>=0?s->sign:-s->sign;
+    return dot>0?1:-1;
+}
 static void makePilotVelocity(const h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,float v[3]) {
     const float mag=hypotf(i->cyclic[0],i->cyclic[1]);
     if (!c->verticalOnly && mag>c->deadbandXY) {
@@ -90,8 +96,11 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     const float dt=i->dt;
     if(s->mode==H3C_OFF) {
         const float guess[3]={c->verticalOnly?0:-c->kp*i->v[0],c->verticalOnly?0:-c->kp*i->v[1],-c->kpZ*i->v[2]};
-        float brake[3]; memcpy(brake,guess,sizeof(brake)); limitAccel(brake,c->brakingAccel); brake[2]+=H3C_G;
-        float body[3]; rotorAxisBody(i,brake,1,body);
+        float brake[3]; memcpy(brake,guess,sizeof(brake)); limit3(brake,c->brakingAccel); brake[2]+=H3C_G;
+        // Compare the shaft to the upright candidate, not the signed force.
+        // A downward braking force must not choose inverted recovery by itself.
+        const float uprightPolarity=brake[2]<0?-1:1;
+        float body[3]; rotorAxisBody(i,brake,norm(brake)<0.01f?1:uprightPolarity,body);
         s->sign=c->uprightOnly||body[2]>=-0.001f?1:-1;
         s->hover=s->sign>0?c->hoverUp:c->hoverInv;
         s->neutralPitch=s->hover*s->sign;
@@ -131,12 +140,14 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     limit3(candidateI,aLimit);
     for(unsigned j=0;j<3;j++) raw[j]=(j==2?c->kpZ:c->kp)*error[j]+s->integral[j]-(j==2?c->kdZ:c->kd)*i->a[j]+ff[j];
     if(c->verticalOnly) raw[0]=raw[1]=candidateI[0]=candidateI[1]=0;
-    bool saturated=limitAccel(raw,aLimit);
+    bool saturated=limit3(raw,aLimit);
     memcpy(s->accel,raw,sizeof(raw));
     memcpy(s->thrust,raw,sizeof(raw)); s->thrust[2]+=H3C_G;
     const float thrust=norm(s->thrust);
     if(!imuShadowFinite(thrust)) {h3cReset(s);return false;}
-    float body[3]; rotorAxisBody(i,s->thrust,s->sign,body);
+    s->thrustSign=thrustPolarity(s,i,s->thrust,thrust);
+    const float axisSign=s->thrustSign!=0?s->thrustSign:s->sign;
+    float body[3]; rotorAxisBody(i,s->thrust,axisSign,body);
     s->alignment=acosf(clamp(body[2],-1,1))/H3C_RAD;
     if(s->alignment>=c->alignStart && s->mode!=H3C_ALIGN) {s->mode=H3C_ALIGN;s->settled=0;s->neutralReady=false;memset(s->vref,0,sizeof(s->vref));memset(s->integral,0,sizeof(s->integral));}
     s->authority=clamp((c->alignStart-s->alignment)/(c->alignStart-c->alignFull),0,1);
@@ -155,7 +166,11 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     const float drLen=hypotf(dr[0],dr[1]), maxStep=c->angularAccel*dt;
     if(drLen>maxStep) {dr[0]*=maxStep/drLen;dr[1]*=maxStep/drLen;}
     for(unsigned j=0;j<2;j++) s->rate[j]=c->verticalOnly?0:s->rate[j]+dr[j];
-    float requestedPitch=s->sign*s->hover*thrust/H3C_G;
+    // Use the calibration for the actual pitch direction; adaptation remains
+    // associated with the latched hover orientation.
+    const float thrustHover=s->thrustSign==s->sign?s->hover:
+        (s->thrustSign>0?c->hoverUp:c->hoverInv);
+    float requestedPitch=s->thrustSign*thrustHover*thrust/H3C_G;
     if(c->verticalOnly) {
         // Explicit vertical-only mode leaves cyclic to pilot; compensate only
         // within the allowed alignment region (no division near sideways).
@@ -166,7 +181,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     s->pitch=achievable*s->authority;
     // Blend only within the aligned sector; do not retain a wrong-sign pilot
     // collective during an unusual-attitude engagement.
-    if(thrust>=0.01f && s->alignment<=c->alignFull && s->elapsed<c->blend && s->engagePitch*s->sign>=0) {
+    if(thrust>=0.01f && s->alignment<=c->alignFull && s->elapsed<c->blend && s->engagePitch*s->thrustSign>=0) {
         const float f=clamp(s->elapsed/fmaxf(c->blend,dt),0,1);
         s->pitch=clamp(s->engagePitch+(s->pitch-s->engagePitch)*f,c->pitchMin,c->pitchMax);
         saturated=true;
@@ -185,7 +200,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
             s->neutralPitch=s->sign*s->hover;
         }
     }
-    if(c->adapt&&s->mode==H3C_HOLD&&!saturated&&norm(i->v)<c->exitSpeed&&s->alignment<5) {
+    if(c->adapt&&s->mode==H3C_HOLD&&s->thrustSign==s->sign&&!saturated&&norm(i->v)<c->exitSpeed&&s->alignment<5) {
         // Slowly absorb steady Z integral into hover feedforward; bounded and
         // disabled by default until flight-validated.
         const float old=s->hover;
@@ -336,5 +351,6 @@ void hold3dReadControllerLog(timeUs_t now,int32_t out[H3C_LOG_COUNT]) {
     out[16]=scaled(controller.authority);out[17]=controller.mode;
     out[18]=1|(hold3dOwnsControl()?2:0)|(controller.saturated?4:0)|(controller.neutralReady?8:0);
     out[19]=(int32_t)controller.sign;
+    out[20]=(int32_t)controller.thrustSign;
 }
 #endif

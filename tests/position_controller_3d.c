@@ -29,9 +29,33 @@ int main(void) {
     i=upright();i.v[0]=12;h3cReset(&s);
     assert(h3cStep(&s,&c,&i));assert(!s.established);
     assert(fabsf(s.accel[0]+10)<.001f);
-    // Upward travel must not provoke an earth-down thrust command.
+    // Above-g downward braking preserves upright attitude, using negative pitch.
+    // Disable integrator and entry blend for exact force/attitude assertions.
+    c.kiZ=0;c.blend=0;
     i=upright();i.v[2]=12;h3cReset(&s);
-    assert(h3cStep(&s,&c,&i));assert(s.thrust[2]>=0 && s.saturated && fabsf(s.pitch)<.001f);
+    assert(h3cStep(&s,&c,&i));
+    assert(s.sign==1 && s.thrustSign==-1 && s.pitch<0);
+    assert(fabsf(s.accel[2]+10)<.001f && fabsf(s.thrust[2]+.19335f)<.001f);
+    assert(fabsf(s.rate[0])<.001f && fabsf(s.rate[1])<.001f);
+    // At zero required thrust, hold the hover attitude, command zero pitch.
+    i.v[2]=9.80665f/2;
+    assert(h3cStep(&s,&c,&i));
+    assert(s.sign==1 && s.thrustSign==0 && fabsf(s.pitch)<.001f);
+    assert(fabsf(s.rate[0])<.001f && fabsf(s.rate[1])<.001f);
+    // As climb slows, resume positive collective without changing orientation.
+    i.v[2]=3;
+    assert(h3cStep(&s,&c,&i));
+    assert(s.sign==1 && s.thrustSign==1 && s.pitch>0 && s.alignment<.01f);
+    // Inverted-capable engagement chooses the upright axis for an upright
+    // aircraft even if the force is directed down; inverted aircraft uses
+    // positive collective temporarily to create the same downward force.
+    c.uprightOnly=false;i=upright();i.v[2]=12;h3cReset(&s);
+    assert(h3cStep(&s,&c,&i));assert(s.sign==1 && s.thrustSign==-1 && s.pitch<0);
+    i.r[1][1]=1;i.r[2][2]=-1;i.pitch=-6;h3cReset(&s);
+    assert(h3cStep(&s,&c,&i));assert(s.sign==-1 && s.thrustSign==1 && s.pitch>0);
+    i.v[2]=3;assert(h3cStep(&s,&c,&i));
+    assert(s.sign==-1 && s.thrustSign==-1 && s.pitch<0 && s.alignment<.01f);
+    c.uprightOnly=true;c.kiZ=.3f;c.blend=.2f;
     i=upright();i.v[0]=3;h3cReset(&s);
     assert(h3cStep(&s,&c,&i));
     assert(s.accel[0]<0 && s.rate[1]<0 && s.mode!=H3C_HOLD);

@@ -14,7 +14,8 @@ typedef struct {
 } h3cInput_t;
 typedef struct {
     h3cMode_t mode;
-    float sign, target[3], vref[3], integral[3], accel[3], thrust[3], rate[2], pitch;
+    float sign, thrustSign; // recovery orientation, instantaneous signed thrust
+    float target[3], vref[3], integral[3], accel[3], thrust[3], rate[2], pitch;
     float alignment,authority,settled,elapsed,hover,engagePitch;
     float neutralPitch;
     bool established, neutralReady, saturated, valid;
@@ -27,6 +28,6 @@ void hold3dControllerUpdate(timeUs_t now);
 bool hold3dOwnsControl(void);
 float hold3dApplyRate(timeUs_t now,unsigned axis,float manual);
 float hold3dApplyCollective(timeUs_t now,float manual);
-enum { H3C_LOG_COUNT=20 };
+enum { H3C_LOG_COUNT=21 };
 void hold3dReadControllerLog(timeUs_t now,int32_t out[H3C_LOG_COUNT]);
 #endif
