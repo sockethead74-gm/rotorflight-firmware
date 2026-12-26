@@ -38,6 +38,13 @@ local values={}
 for i,k in ipairs(api.groups) do values[i]=api.defaults(k) end
 local ix={}
 for i,f in ipairs(g.fields) do ix[f.key]=i end
+assert(values[4][ix.hold3d_pos_kp]==100)
+assert(values[4][ix.hold3d_vel_kp]==200)
+assert(values[4][ix.hold3d_vel_ki]==10)
+assert(values[4][ix.hold3d_vel_kd]==26)
+assert(values[4][ix.hold3d_vel_z_kp]==588)
+assert(values[4][ix.hold3d_vel_z_ki]==196)
+assert(values[4][ix.hold3d_vel_z_kd]==0)
 assert(values[4][ix.hold3d_braking_accel]==1000)
 assert(values[4][ix.hold3d_slew_accel]==300)
 assert(values[4][ix.hold3d_baro_drift_tau_s]==0)
@@ -58,6 +65,13 @@ assert(extreme[ix.hold3d_braking_accel]==10000 and extreme[ix.hold3d_slew_accel]
 assert(not ix.hold3d_min_pitch and not ix.hold3d_max_pitch)
 local page=dofile(root.."/PAGES/hold3d.lua")
 page:read();assert(not page.readOnly)
+local gainTitles={['Position Kp']=100,['Horizontal Kp']=200,['Horizontal Ki']=10,['Horizontal Kd']=26,['Vertical Kp']=588,['Vertical Ki']=196,['Vertical Kd']=0}
+local gainCount=0
+for _,field in ipairs(page.fields) do
+    local wanted=gainTitles[field.t]
+    if wanted~=nil then assert(field.data.value==wanted,field.t); gainCount=gainCount+1 end
+end
+assert(gainCount==7)
 local edited={}
 for _,f in ipairs(page.fields) do
     if f.t=="Braking accel" then f.data.value=1200;edited.b=true end

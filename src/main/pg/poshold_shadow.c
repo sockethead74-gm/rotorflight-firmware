@@ -12,10 +12,10 @@ PG_REGISTER_WITH_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig, PG_P
     .hold3d_hover_adapt = 0, \
     .hold3d_pos_kp = 100, \
     .hold3d_vel_kp = 200, \
-    .hold3d_vel_ki = 30, \
-    .hold3d_vel_kd = 0, \
-    .hold3d_vel_z_kp = 200, \
-    .hold3d_vel_z_ki = 30, \
+    .hold3d_vel_ki = 10, \
+    .hold3d_vel_kd = 26, \
+    .hold3d_vel_z_kp = 588, \
+    .hold3d_vel_z_ki = 196, \
     .hold3d_vel_z_kd = 0, \
     .hold3d_slew_accel = 300, \
     .hold3d_braking_accel = 1000, \
