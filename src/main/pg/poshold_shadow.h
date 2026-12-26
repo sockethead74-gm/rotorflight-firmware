@@ -17,6 +17,10 @@ typedef struct {
     uint16_t brake_exit_speed, slew_max_speed;
     uint8_t aux;
     uint16_t aux_min_us, aux_max_us;
+#ifdef USE_3D_HOLD
+    uint16_t hold3d_baro_drift_tau_s; // zero disables slow GPS correction
+#endif
 } posholdShadowConfig_t;
 PG_DECLARE(posholdShadowConfig_t, posholdShadowConfig);
+
 

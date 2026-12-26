@@ -58,6 +58,7 @@
 #include "flight/position.h"
 #include "flight/imu.h"
 #include "flight/poshold_shadow_rf.h"
+#include "flight/position_estimator.h"
 #include "flight/mixer.h"
 #include "flight/pid.h"
 
@@ -362,6 +363,9 @@ task_attribute_t task_attributes[TASK_COUNT] = {
 #ifdef POSHOLD_SHADOW_ENABLED
     [TASK_ATTITUDE] = DEFINE_TASK("ATTITUDE", NULL, NULL, taskUpdateAttitudeShadow, TASK_PERIOD_HZ(500), TASK_PRIORITY_MEDIUM),
     [TASK_POSHOLD_SHADOW] = DEFINE_TASK("POSHOLD_SHADOW", NULL, posholdShadowUpdateCheck, posholdShadowUpdate, TASK_PERIOD_HZ(100), TASK_PRIORITY_LOW),
+#ifdef USE_3D_HOLD
+    [TASK_3D_HOLD] = DEFINE_TASK("3D_HOLD", NULL, NULL, hold3dUpdate, TASK_PERIOD_HZ(200), TASK_PRIORITY_LOW),
+#endif
 #else
     [TASK_ATTITUDE] = DEFINE_TASK("ATTITUDE", NULL, NULL, imuUpdateAttitude, TASK_PERIOD_HZ(500), TASK_PRIORITY_MEDIUM),
 #endif
@@ -536,6 +540,10 @@ void tasksInit(void)
 #ifdef POSHOLD_SHADOW_ENABLED
     // Diagnostic-only provisional reference. No estimator output reaches control.
     posholdShadowInit();
+#ifdef USE_3D_HOLD
+    hold3dInit();
+    setTaskEnabled(TASK_3D_HOLD, sensors(SENSOR_ACC) && acc.sampleRateHz);
+#endif
     setTaskEnabled(TASK_POSHOLD_SHADOW, featureIsEnabled(FEATURE_GPS) &&
         sensors(SENSOR_ACC) && acc.sampleRateHz && sensors(SENSOR_MAG));
 #endif
@@ -635,3 +643,4 @@ void tasksInit(void)
 #endif
 
 }
+

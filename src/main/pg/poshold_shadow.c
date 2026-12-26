@@ -17,7 +17,11 @@ PG_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig,
     .brake_exit_speed = 20,
     .slew_max_speed = 650,
     .slew_deadband = 2,
+#ifdef USE_3D_HOLD
+    .hold3d_baro_drift_tau_s = 60,
+#endif
     .aux = 0, .aux_min_us = 1700, .aux_max_us = 2100
 );
 #endif
+
 

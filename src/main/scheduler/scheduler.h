@@ -187,6 +187,9 @@ typedef enum {
 #endif
 #if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
     TASK_POSHOLD_SHADOW,
+#ifdef USE_3D_HOLD
+    TASK_3D_HOLD,
+#endif
 #endif
     /* Count of real tasks */
     TASK_COUNT,
@@ -259,3 +262,4 @@ uint8_t getAverageSystemLoadPercent(void);
 uint16_t getMaxRealTimeLoad(void);
 uint8_t getMaxRealTimeLoadPercent(void);
 float schedulerGetCycleTimeMultiplier(void);
+

@@ -1,6 +1,7 @@
 /* GPL-3.0-or-later. Shadow diagnostics and opt-in experimental Angle Mode targets. */
 #include "platform.h"
 #include "flight/poshold_shadow_rf.h"
+#include "flight/position_estimator.h"
 #ifdef POSHOLD_SHADOW_ENABLED
 #include "flight/imu.h"
 #include "flight/hold_aux.h"
@@ -146,10 +147,15 @@ bool posholdShadowConfigure(const ps_config_t *config)
 }
 void posholdShadowCapture(timeUs_t now)
 {
+#ifndef USE_3D_HOLD
     if (!fusion.configured) return;
+#endif
     imuShadowSample_t sample;
     const bool valid=imuGetShadowSample(now,&sample);
     ps_push_imu(&fusion,valid?&sample:NULL,(uint32_t)now);
+#ifdef USE_3D_HOLD
+    hold3dCapture(now,valid?&sample:NULL);
+#endif
 }
 // Wake on a complete estimator input bin (Betaflight's data-ready pattern).
 // Periodic fallback continues servicing GPS, switch and hard-fault guards.
@@ -366,4 +372,5 @@ void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT])
     values[PH_CTRL_FLAGS]=(int32_t)cf;
 }
 #endif
+
 

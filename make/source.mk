@@ -95,6 +95,7 @@ COMMON_SRC = \
         flight/poshold_shadow_controller.c \
         flight/poshold_shadow_filter.c \
         flight/poshold_shadow_rf.c \
+        flight/position_estimator.c \
             flight/failsafe.c \
             flight/gps_rescue.c \
             flight/dyn_notch_filter.c \
@@ -472,3 +473,4 @@ INCLUDE_DIRS += $(OLC_DIR)
 SRC += $(OLC_DIR)/olc.c
 SIZE_OPTIMISED_SRC += $(OLC_DIR)/olc.c
 endif
+

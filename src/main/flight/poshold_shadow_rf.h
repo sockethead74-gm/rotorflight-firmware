@@ -2,6 +2,7 @@
 #pragma once
 #include "flight/poshold_fusion.h"
 #include "flight/position.h"
+#include "flight/position_estimator.h"
 #ifdef POSHOLD_SHADOW_ENABLED
 // Explicit bench configuration. No automatic heading certification.
 // Changing config resets history and requires a healthy switch OFF then ON.
@@ -41,7 +42,13 @@ enum {
     PH_FLAGS, PH_IMU_SEQ, PH_IMU_AGE, PH_BIN_AGE, PH_GPS_AGE,
     PH_GPS_ACCEPTED, PH_GPS_REJECTED, PH_RESETS, PH_CLOCK_RESIDUAL,
     PH_TICK, PH_GPS_SEQ, PH_CTRL_TARGET_N, PH_CTRL_TARGET_E,
-    PH_CTRL_ROLL, PH_CTRL_PITCH, PH_CTRL_N, PH_CTRL_E, PH_CTRL_FLAGS, PH_CTRL_VEL_N, PH_CTRL_VEL_E, PH_VERT_START, PH_LOG_COUNT=PH_VERT_START+VH_LOG_COUNT
+    PH_CTRL_ROLL, PH_CTRL_PITCH, PH_CTRL_N, PH_CTRL_E, PH_CTRL_FLAGS, PH_CTRL_VEL_N, PH_CTRL_VEL_E, PH_VERT_START, PH_3D_START=PH_VERT_START+VH_LOG_COUNT,
+#ifdef USE_3D_HOLD
+    PH_LOG_COUNT=PH_3D_START+H3_LOG_COUNT
+#else
+    PH_LOG_COUNT=PH_3D_START
+#endif
+
 };
 // Controller-specific flags. Targets in mm; angles in centidegrees.
 enum {
@@ -53,4 +60,5 @@ enum {
 };
 void posholdShadowReadFusionLog(timeUs_t now,int32_t values[PH_LOG_COUNT]);
 #endif
+
 

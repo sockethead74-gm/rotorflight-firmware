@@ -1,0 +1,29 @@
+name: 3D Hold v0.1 Nexus-X
+on:
+  push:
+    branches: [3d-hold]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nexus-x:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Legacy host regression tests
+        run: bash tools/poshold-v04/run-host-tests.sh .
+      - name: 3D Hold host tests
+        run: bash tools/3d-hold/run-tests.sh
+      - name: Install ARM tools
+        run: make arm_sdk_install
+      - name: Compile Nexus-X diagnostic firmware
+        run: make STM32F7X2 OPTIONS="USE_IMU_SHADOW USE_POSHOLD_SHADOW USE_NEXUS_LEAN USE_3D_HOLD" FC_VER_SUFFIX="3dhold.1" FLASH_CONFIG_ERASE=yes
+      - name: Embed and validate only Nexus-X
+        run: |
+          python3 -m pip install intelhex==2.3.0
+          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-3dhold.1 NEXUS_X
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rotorflight-3dhold.1-nexus-x
+          path: obj/rotorflight_4.6.0-3dhold.1_NEXUS_X.hex
+          if-no-files-found: error
