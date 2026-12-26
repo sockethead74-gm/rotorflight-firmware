@@ -4,6 +4,11 @@
 #include "pg/pg_ids.h"
 #include "pg/poshold_shadow.h"
 PG_REGISTER_WITH_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig, PG_POSHOLD_SHADOW_CONFIG, 1);
+#ifdef USE_3D_HOLD
+#define HOLD3D_DRIFT_DEFAULT .hold3d_baro_drift_tau_s = 60,
+#else
+#define HOLD3D_DRIFT_DEFAULT
+#endif
 PG_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig,
     .gps_delay_ms = 200,
     .declination_deg = 0,
@@ -17,9 +22,7 @@ PG_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig,
     .brake_exit_speed = 20,
     .slew_max_speed = 650,
     .slew_deadband = 2,
-#ifdef USE_3D_HOLD
-    .hold3d_baro_drift_tau_s = 60,
-#endif
+    HOLD3D_DRIFT_DEFAULT
     .aux = 0, .aux_min_us = 1700, .aux_max_us = 2100
 );
 #endif
