@@ -23,7 +23,6 @@ typedef struct {
     bool referenceConfirmed;
     float declinationEastDeg;
     uint32_t gpsDelayUs; // diagnostic epoch offset and freshness guard; no replay
-    uint16_t gpsVelocityNoiseCms; // legacy config compatibility; BF adaptive R is used
     bool provisionalDiagnostics; // unconfirmed reference: no certified corrections
     bool provisionalControllerLog; // explicitly allow hypothetical log-only controller
     sh_tuning_t tuning; // CLI gain units, degrees

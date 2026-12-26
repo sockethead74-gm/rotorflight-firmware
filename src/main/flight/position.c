@@ -20,6 +20,7 @@
 #include <stdbool.h>
 #include <limits.h>
 #include <math.h>
+#include <string.h>
 
 #include "platform.h"
 
@@ -116,6 +117,28 @@ static vhController_t vController;
 static timeUs_t vControllerLast, vEngageStart;
 static float vMinPitch, vMaxPitch, vMinCos;
 static int vStatus;
+static verticalHoldConfig_t vAppliedConfig;
+static vhConfig_t vTuning;
+static bool vConfigured;
+
+void verticalHoldRefreshConfig(void)
+{
+    const verticalHoldConfig_t *cfg = verticalHoldConfig();
+    if (ARMING_FLAG(ARMED) || (vConfigured && !memcmp(&vAppliedConfig,cfg,sizeof(vAppliedConfig)))) return;
+    vAppliedConfig = *cfg;
+    vConfigured = true;
+    vMinCos = cosf(cfg->max_tilt_deg * 0.01745329252f);
+    vTuning = (vhConfig_t){
+        .kp = cfg->kp * .01f, .ki = cfg->ki * .01f, .kd = cfg->kd * .01f,
+        .altitudeKp = cfg->altitude_kp * .01f, .maxVelocity = cfg->max_v * .01f,
+        .hoverPitch = cfg->hover_pitch * .1f, .moveSpeed = cfg->move_speed * .01f,
+        .minMoveSpeed = cfg->min_move_speed * .1f, .deadband = cfg->deadband * .1f,
+        .tiltComp = cfg->tilt_comp * .01f,
+    };
+    vController = (vhController_t){0};
+    vControllerLast = vEngageStart = 0;
+    vStatus = 0;
+}
 static bool verticalControllerDebug(void)
 {
     return debugMode == DEBUG_VERTICAL_CTRL || debugMode == DEBUG_VERTICAL_PID || debugMode == DEBUG_VERTICAL_MOVE;
@@ -129,7 +152,7 @@ static int32_t verticalDebugValue(float v)
 // Update the controller independently of debug selection when active hold is enabled.
 static void verticalControllerLog(int estimatorFlags)
 {
-    const verticalHoldConfig_t *cfg = verticalHoldConfig();
+    const verticalHoldConfig_t *cfg = &vAppliedConfig;
     const timeUs_t now = micros();
     const float dt = (uint32_t)(now - vControllerLast) * 1e-6f;
     vControllerLast = now;
@@ -141,7 +164,6 @@ static void verticalControllerLog(int estimatorFlags)
     const bool switchValid = sw != HOLD_AUX_INVALID;
     const bool requested = sw == HOLD_AUX_ON;
     const float tilt = rMat[2][2];
-    vMinCos = cosf(cfg->max_tilt_deg * 0.01745329252f);
     // Read the current rate curve, not a fixed profile index. Mixer input
     // endpoints are applied to pidGetCollective() (setpoint / 1000).
     const mixerInput_t *collective = mixerInputs(MIXER_IN_STABILIZED_COLLECTIVE);
@@ -159,14 +181,10 @@ static void verticalControllerLog(int estimatorFlags)
     const bool noRescue = getRescueState() == RESCUE_STATE_OFF &&
         !FLIGHT_MODE(RESCUE_MODE) && !FLIGHT_MODE(GPS_RESCUE_MODE);
     const bool healthy = (estimatorFlags & VERT_VALID) != 0 && !(estimatorFlags & VERT_RESET);
-    const vhConfig_t c = {
-        .kp = cfg->kp * .01f, .ki = cfg->ki * .01f, .kd = cfg->kd * .01f,
-        .altitudeKp = cfg->altitude_kp * .01f, .maxVelocity = cfg->max_v * .01f,
-        .minPitch = minPitch, .maxPitch = maxPitch, .hoverPitch = cfg->hover_pitch * .1f,
-        .moveSpeed = cfg->move_speed * .01f, .deadband = cfg->deadband * .1f,
-        .stickMin = stickMin * VH_DEG_PER_SETPOINT, .stickMax = stickMax * VH_DEG_PER_SETPOINT,
-        .tiltComp = cfg->tilt_comp * .01f,
-    };
+    vhConfig_t c = vTuning;
+    c.minPitch = minPitch; c.maxPitch = maxPitch;
+    c.stickMin = stickMin * VH_DEG_PER_SETPOINT;
+    c.stickMax = stickMax * VH_DEG_PER_SETPOINT;
     // Prior PID iteration's stabilized collective includes the engagement blend.
     // In shadow-only mode use the prior simulated request, never pilot pitch.
     const bool captureReady = vController.mode == VH_HOLD &&
@@ -239,12 +257,12 @@ static void verticalHoldLog(float baroRelative, uint32_t baroAgeUs, int flags)
     DEBUG_SET(DEBUG_VERTICAL_EST, 5, verticalDebugValue(vVertical.innovation));
     DEBUG_SET(DEBUG_VERTICAL_EST, 6, (int32_t)(baroAgeUs / 1000U));
     DEBUG_SET(DEBUG_VERTICAL_EST, 7, flags);
-    if (verticalHoldConfig()->aux || verticalControllerDebug()) verticalControllerLog(flags);
+    if (vAppliedConfig.aux || verticalControllerDebug()) verticalControllerLog(flags);
 }
 
 static void verticalHoldUpdate(void)
 {
-    const bool controllerEnabled = verticalHoldConfig()->aux || verticalControllerDebug();
+    const bool controllerEnabled = vAppliedConfig.aux || verticalControllerDebug();
     if (!controllerEnabled && vControllerLast != 0) {
         vController = (vhController_t){0};
         vControllerLast = 0;
@@ -341,6 +359,8 @@ static void verticalHoldUpdate(void)
     }
     verticalHoldLog(relativeBaro, baroAge, flags);
 }
+#else
+void verticalHoldRefreshConfig(void) {}
 #endif
 
 void verticalHoldReadLog(int32_t values[VH_LOG_COUNT])
@@ -349,7 +369,7 @@ void verticalHoldReadLog(int32_t values[VH_LOG_COUNT])
 #if defined(USE_ACC) && defined(USE_BARO)
     values[VH_LOG_MANUAL]=verticalDebugValue(getSetpoint(FD_COLL)*VH_DEG_PER_SETPOINT);
     values[VH_LOG_APPLIED]=verticalDebugValue(pidGetCollective()*1000*VH_DEG_PER_SETPOINT);
-    if (verticalHoldConfig()->aux) {
+    if (vAppliedConfig.aux) {
         values[VH_LOG_Z]=verticalDebugValue(vVertical.estimator.z);
         values[VH_LOG_V]=verticalDebugValue(vVertical.estimator.v);
         values[VH_LOG_TARGET_Z]=verticalDebugValue(vController.targetZ);
@@ -366,7 +386,7 @@ void verticalHoldReadLog(int32_t values[VH_LOG_COUNT])
 float verticalHoldApply(float manual)
 {
 #if defined(USE_ACC) && defined(USE_BARO)
-    const verticalHoldConfig_t *cfg = verticalHoldConfig();
+    const verticalHoldConfig_t *cfg = &vAppliedConfig;
     if (!cfg->aux || !vhIsActive(vController.mode)) return manual;
     
     const bool rxOk = rxIsReceivingSignal() && rxAreFlightChannelsValid() && !failsafeIsActive() && !FLIGHT_MODE(FAILSAFE_MODE);

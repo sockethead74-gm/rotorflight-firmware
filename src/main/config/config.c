@@ -57,6 +57,8 @@
 #include "flight/motors.h"
 #include "flight/servos.h"
 #include "flight/position.h"
+#include "flight/poshold_shadow_rf.h"
+#include "pg/position.h"
 
 #include "io/beeper.h"
 #include "io/gps.h"
@@ -171,6 +173,10 @@ static void activateConfig(void)
 #endif
 
     initActiveBoxIds();
+    verticalHoldRefreshConfig();
+#ifdef POSHOLD_SHADOW_ENABLED
+    posholdShadowRefreshConfig();
+#endif
 }
 
 static void adjustFilterLimit(uint16_t *parm, uint16_t maxValue, uint16_t resetValue)
@@ -194,7 +200,11 @@ static void validateAndFixRatesSettings(void)
 
 static void validateAndFixPositionConfig(void)
 {
-
+    verticalHoldConfig_t *v = verticalHoldConfigMutable();
+    if (v->min_move_speed > 50) v->min_move_speed = 50;
+    if (v->move_speed && v->min_move_speed * 10U > v->move_speed) {
+        v->min_move_speed = v->move_speed / 10U;
+    }
 }
 
 static void validateAndFixConfig(void)

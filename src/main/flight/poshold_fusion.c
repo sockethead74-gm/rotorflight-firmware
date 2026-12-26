@@ -24,7 +24,6 @@ bool ps_configure(ps_fusion_t *f, const ps_config_t *config)
     memset(f,0,sizeof(*f));
     f->config=c;
     if ((!c.referenceConfirmed && !c.provisionalDiagnostics) || !imuShadowFinite(c.declinationEastDeg) ||
-        c.gpsVelocityNoiseCms<1U || c.gpsVelocityNoiseCms>100U ||
         fabsf(c.declinationEastDeg)>180.0f || c.gpsDelayUs>300000U ||
         !sh_make_gains(&c.tuning,&f->gains)) {
         f->diag.status=PS_DISABLED; return false;

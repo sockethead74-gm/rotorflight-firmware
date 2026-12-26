@@ -11,7 +11,7 @@ typedef struct {
     float kp, ki, kd, altitudeKp, maxVelocity;
     float minPitch, maxPitch; // active profile/mixer intersection in degrees
     float hoverPitch; // fixed configured nominal upright hover feedforward, degrees
-    float moveSpeed, deadband, stickMin, stickMax, tiltComp;
+    float moveSpeed, minMoveSpeed, deadband, stickMin, stickMax, tiltComp;
 } vhConfig_t;
 typedef struct {
     bool requested, switchValid, eligible, attitudeAllowed;
@@ -74,12 +74,14 @@ static inline float vhMoveSpan(float neutral, float deadband, float stickMin, fl
     return fmaxf(0, fminf(stickMax - neutral - deadband, neutral - deadband - stickMin));
 }
 
-static inline float vhMoveVelocity(float pitch, float neutral, float deadband, float span, float maxV)
+static inline float vhMoveVelocity(float pitch, float neutral, float deadband, float span, float minV, float maxV)
 {
     if (span <= 0 || maxV <= 0) return 0;
     const float offset = pitch - neutral;
     if (fabsf(offset) <= deadband) return 0;
-    return vhClamp((offset - copysignf(deadband, offset)) / span, -1, 1) * maxV;
+    const float fraction = vhClamp((fabsf(offset) - deadband) / span, 0, 1);
+    minV = vhClamp(minV, 0, maxV);
+    return copysignf(minV + fraction * (maxV - minV), offset);
 }
 
 static inline void vhClearOutput(vhController_t *s)
@@ -103,7 +105,8 @@ static inline void vhControllerStep(vhController_t *s, const vhConfig_t *c, cons
     // Invalid data cannot enter the controller or generate a shadow request.
     const bool valid = s->hoverValid && isfinite(c->tiltComp) && c->tiltComp >= 0 && c->tiltComp <= 1 &&
         (c->tiltComp == 0 || isfinite(in->cosTilt)) &&
-        isfinite(c->moveSpeed) && c->moveSpeed >= 0 && isfinite(c->deadband) && c->deadband >= 0 &&
+        isfinite(c->moveSpeed) && c->moveSpeed >= 0 && isfinite(c->minMoveSpeed) && c->minMoveSpeed >= 0 &&
+        (c->moveSpeed == 0 || c->minMoveSpeed <= c->moveSpeed) && isfinite(c->deadband) && c->deadband >= 0 &&
         (c->moveSpeed == 0 || (isfinite(c->stickMin) && isfinite(c->stickMax) && c->stickMax > c->stickMin)) && in->switchValid && in->eligible && isfinite(in->dt) && in->dt > 0 && in->dt <= 0.1f &&
         isfinite(in->z) && isfinite(in->v) && isfinite(in->a) && isfinite(in->manualPitch) &&
         isfinite(c->minPitch) && isfinite(c->maxPitch) && c->minPitch < c->maxPitch && c->maxPitch > 0;
@@ -183,7 +186,7 @@ static inline void vhControllerStep(vhController_t *s, const vhConfig_t *c, cons
                 s->mode = VH_BRAKE;
                 s->targetV = s->settle = 0;
             } else {
-                s->targetV = vhMoveVelocity(in->manualPitch, s->neutralPitch, c->deadband, s->stickSpan, c->moveSpeed);
+                s->targetV = vhMoveVelocity(in->manualPitch, s->neutralPitch, c->deadband, s->stickSpan, c->minMoveSpeed, c->moveSpeed);
             }
         }
     }

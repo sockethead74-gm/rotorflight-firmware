@@ -51,8 +51,9 @@ PG_RESET_TEMPLATE(verticalHoldConfig_t, verticalHoldConfig,
     .aux_min_us = 1700, .aux_max_us = 2100,
     .max_tilt_deg = 60,
     .min_pitch = -30,
-    .deadband = 10,
+    .deadband = 30,
     .move_speed = 500,
+    .min_move_speed = 3,
     .tilt_comp = 50,
 );
 

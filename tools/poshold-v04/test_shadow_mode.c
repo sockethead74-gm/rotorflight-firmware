@@ -71,7 +71,7 @@ bool gpsGetNativePvt(gpsNativePvt_t *out)
     *out=scriptedGps; return gpsValid;
 }
 extern const posholdShadowConfig_t pgResetTemplate_posholdShadowConfig;
-static const ps_config_t config={.referenceConfirmed=true,.declinationEastDeg=0.0f,.gpsDelayUs=100000U,.gpsVelocityNoiseCms=45,
+static const ps_config_t config={.referenceConfirmed=true,.declinationEastDeg=0.0f,.gpsDelayUs=100000U,
     .tuning={.p=30,.i=30,.d=30,.a=30,.maxAngle=15,.brakeMaxAngle=45,.brakeExitSpeed=20,.slewMaxSpeed=650,.slewDeadband=2}};
 static void closeTo(float a,float b,float tol)
 {
@@ -602,7 +602,7 @@ static void testProvisionalAndDelay(void)
     // Exercise 0 and 300ms latency, receipt jitter and uint32 clock wrap.
     for (unsigned pass=0;pass<2;pass++) {
         posholdShadowConfig_System=(posholdShadowConfig_t){
-            .gps_delay_ms=pass?300:0,.gps_velocity_noise_cms=5,.declination_deg=0,
+            .gps_delay_ms=pass?300:0,.reserved_velocity_noise=5,.declination_deg=0,
             .position_p=30,.position_i=30,.position_d=30,.position_a=30,.max_angle=25,.brake_max_angle=45,.brake_exit_speed=20,.slew_max_speed=650,.slew_deadband=2};
         posholdShadowInit();
         uint32_t t=UINT32_MAX-600000U;
@@ -744,10 +744,10 @@ static void testTuning(void)
     _Static_assert(offsetof(posholdShadowConfig_t,reserved_flight_enable)==16,"v0.8 padding must not enable flight");
     _Static_assert(offsetof(posholdShadowConfig_t,brake_max_angle)==18,"legacy v0.9 PG prefix");
     const posholdShadowConfig_t legacy={.gps_delay_ms=123,
-        .gps_velocity_noise_cms=17,.declination_deg=-3};
+        .reserved_velocity_noise=17,.declination_deg=-3};
     posholdShadowConfig_t cfg=pgResetTemplate_posholdShadowConfig;
     memcpy(&cfg,&legacy,offsetof(posholdShadowConfig_t,position_p));
-    assert(cfg.gps_delay_ms==123 && cfg.gps_velocity_noise_cms==17 &&
+    assert(cfg.gps_delay_ms==123 && cfg.reserved_velocity_noise==17 &&
         cfg.declination_deg==-3 && cfg.position_p==30 && cfg.position_i==30 &&
         cfg.position_d==10 && cfg.position_a==10 && cfg.max_angle==25);
     sh_tuning_t t={.p=30,.i=30,.d=30,.a=30,.maxAngle=25,.brakeMaxAngle=45,.brakeExitSpeed=20,.slewMaxSpeed=650,.slewDeadband=2};

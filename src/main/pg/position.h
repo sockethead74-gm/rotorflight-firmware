@@ -54,6 +54,8 @@ typedef struct verticalHoldConfig_s {
     uint16_t deadband;    // tenths of a degree either side of captured neutral
     uint16_t move_speed;  // cm/s, symmetric
     uint8_t tilt_comp;    // percent
+    uint8_t reserved_v02_padding; // old PG ended at offset 30
+    uint8_t min_move_speed; // tenths of m/s; append after legacy padding
 } verticalHoldConfig_t;
 
 PG_DECLARE(verticalHoldConfig_t, verticalHoldConfig);

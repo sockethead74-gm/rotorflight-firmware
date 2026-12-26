@@ -6,6 +6,7 @@
 // Explicit bench configuration. No automatic heading certification.
 // Changing config resets history and requires a healthy switch OFF then ON.
 void posholdShadowInit(void);
+void posholdShadowRefreshConfig(void);
 bool posholdShadowConfigure(const ps_config_t *config);
 void posholdShadowCapture(timeUs_t now);
 void posholdShadowUpdate(timeUs_t now);

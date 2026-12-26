@@ -4,7 +4,7 @@
 typedef struct {
     uint8_t reserved_enabled; // preserve legacy PG layout
     uint16_t gps_delay_ms;
-    uint16_t gps_velocity_noise_cms;
+    uint16_t reserved_velocity_noise;
     int16_t declination_deg;
     // Append only: pgLoad resets to defaults then copies the old prefix.
     uint8_t position_p, position_i, position_d, position_a, max_angle;

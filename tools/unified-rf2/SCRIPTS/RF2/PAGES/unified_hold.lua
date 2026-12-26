@@ -41,7 +41,7 @@ function page:read()
     local function fail()
         if token~=generation then return end
         for _,group in ipairs(data) do for _,d in ipairs(group) do d.value=nil end end
-        finish("No Unified v0.2 / link",false)
+        finish("No Unified v0.3 / link",false)
     end
     local function nextGroup(gi)
         if token~=generation then return end
@@ -78,7 +78,7 @@ function page:write()
             wanted[gi][i]=d.value
             if d.value~=original[gi][i] then changed[gi]=true end
         end
-        if not api.encode(g,wanted[gi]) then done(false,"Invalid value / AUX range"); return end
+        if not api.encode(g,wanted[gi]) then done(false,"Invalid value / min-max / AUX"); return end
     end
     if not next(changed) then done(true,"No changes"); return end
     rf2.setWaitMessage("Saving - keep disarmed")
@@ -91,23 +91,29 @@ function page:write()
         if token~=generation then return end
         if gi>#api.groups then
             if afterCommit then original=wanted; done(true,"Saved and verified")
-            else api.disarmed(function() if token==generation then api.commit(function() verify(1,true) end,fail) end end,fail) end
+            else
+                api.disarmed(function()
+                    if token~=generation then return end
+                    sent=true
+                    api.commit(wanted,function() verify(1,true) end,fail)
+                end,fail)
+            end
             return
         end
         api.read(api.groups[gi],function(v)
             if token~=generation then return end
-            if not matches(v,wanted[gi]) then fail(); return end
+            if not matches(v,afterCommit and wanted[gi] or original[gi]) then
+                if not afterCommit then
+                    page.readOnly=true
+                    for i=2,#fields do fields[i].readOnly=true end
+                    done(false,"Settings changed; reopen page")
+                else fail() end
+                return
+            end
             verify(gi+1,afterCommit)
         end,fail)
     end
-    local function writeNext(gi)
-        if token~=generation then return end
-        if gi>#api.groups then verify(1,false); return end
-        if not changed[gi] then writeNext(gi+1); return end
-        sent=true
-        api.write(api.groups[gi],wanted[gi],function() writeNext(gi+1) end,fail)
-    end
-    api.disarmed(function() writeNext(1) end,fail)
+    api.disarmed(function() verify(1,false) end,fail)
 end
 function page:unload()
     generation=generation+1

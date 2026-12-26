@@ -140,10 +140,18 @@ int main(void) {
     assert(vhTiltScale(.70710678f,0)==1);
     assert(fabsf(vhTiltScale(.5f,.5f)-1.5f)<.0001f);
     assert(fabsf(vhMoveSpan(5.8f,1,-14,14)-7.2f)<.0001f);
-    assert(fabsf(vhMoveVelocity(10.4f,5.8f,1,7.2f,2)-1)<.0001f);
-    assert(fabsf(vhMoveVelocity(1.2f,5.8f,1,7.2f,2)+1)<.0001f);
-    assert(vhMoveVelocity(-14,5.8f,1,7.2f,2)==-2);
-    assert(vhMoveVelocity(5.8f,5.8f,1,7.2f,2)==0);
+    assert(fabsf(vhMoveVelocity(10.4f,5.8f,1,7.2f,0,2)-1)<.0001f);
+    assert(fabsf(vhMoveVelocity(1.2f,5.8f,1,7.2f,0,2)+1)<.0001f);
+    assert(vhMoveVelocity(-14,5.8f,1,7.2f,0,2)==-2);
+    assert(vhMoveVelocity(5.8f,5.8f,1,7.2f,0,2)==0);
+    assert(vhMoveVelocity(6.8f,5.8f,1,7.2f,.3f,2)==0);
+    assert(fabsf(vhMoveVelocity(6.81f,5.8f,1,7.2f,.3f,2)-.3023611f)<.0001f);
+    assert(fabsf(vhMoveVelocity(4.79f,5.8f,1,7.2f,.3f,2)+.3023611f)<.0001f);
+    assert(fabsf(vhMoveVelocity(10.4f,5.8f,1,7.2f,.3f,2)-1.15f)<.0001f);
+    assert(fabsf(vhMoveVelocity(1.2f,5.8f,1,7.2f,.3f,2)+1.15f)<.0001f);
+    assert(vhMoveVelocity(-14,5.8f,1,7.2f,.3f,2)==-2);
+    assert(vhMoveVelocity(14,5.8f,1,7.2f,.3f,0)==0);
+    assert(vhMoveVelocity(14,5.8f,1,0,.3f,2)==0);
     assert(vhMoveSpan(14,1,-14,14)==0);
     s=(vhController_t){0};
     input=(vhInput_t){.dt=.01f,.eligible=true,.switchValid=true,.attitudeAllowed=true,

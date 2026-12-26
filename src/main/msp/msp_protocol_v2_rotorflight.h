@@ -19,9 +19,9 @@
 #define MSP2_SET_SMARTFUEL_CONFIG           0x4001
 
 #define MSP2_GET_HORIZ_HOLD               0x4F00
-#define MSP2_SET_HORIZ_HOLD               0x4F01
+#define MSP2_SET_HORIZ_HOLD               0x4F01 // reserved UP1, rejected in UP2
 #define MSP2_GET_VERT_HOLD                0x4F02
-#define MSP2_SET_VERT_HOLD                0x4F03
+#define MSP2_SET_VERT_HOLD                0x4F03 // reserved UP1, rejected in UP2
 #define MSP2_GET_THROTTLE_CONFIG          0x4F04
-#define MSP2_SET_THROTTLE_CONFIG          0x4F05
-#define MSP2_COMMIT_UNIFIED_CONFIG        0x4F06
+#define MSP2_SET_THROTTLE_CONFIG          0x4F05 // reserved UP1, rejected in UP2
+#define MSP2_COMMIT_UNIFIED_CONFIG        0x4F06 // UP2 atomic all-group write and save

@@ -1363,7 +1363,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
     case MSP2_GET_HORIZ_HOLD:
         sbufWriteU8(dst, 'U');
         sbufWriteU8(dst, 'P');
-        sbufWriteU8(dst, 1);
+        sbufWriteU8(dst, 2);
         sbufWriteU8(dst, posholdShadowConfig()->position_p);
         sbufWriteU8(dst, posholdShadowConfig()->position_i);
         sbufWriteU8(dst, posholdShadowConfig()->position_d);
@@ -1374,7 +1374,6 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, posholdShadowConfig()->slew_max_speed);
         sbufWriteU8(dst, posholdShadowConfig()->slew_deadband);
         sbufWriteU16(dst, posholdShadowConfig()->gps_delay_ms);
-        sbufWriteU16(dst, posholdShadowConfig()->gps_velocity_noise_cms);
         sbufWriteS16(dst, posholdShadowConfig()->declination_deg);
         sbufWriteU8(dst, posholdShadowConfig()->aux);
         sbufWriteU16(dst, posholdShadowConfig()->aux_min_us);
@@ -1386,7 +1385,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
     case MSP2_GET_VERT_HOLD:
         sbufWriteU8(dst, 'U');
         sbufWriteU8(dst, 'P');
-        sbufWriteU8(dst, 1);
+        sbufWriteU8(dst, 2);
         sbufWriteU16(dst, verticalHoldConfig()->kp);
         sbufWriteU16(dst, verticalHoldConfig()->ki);
         sbufWriteU16(dst, verticalHoldConfig()->kd);
@@ -1395,6 +1394,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteS16(dst, verticalHoldConfig()->min_pitch);
         sbufWriteU16(dst, verticalHoldConfig()->max_v);
         sbufWriteU16(dst, verticalHoldConfig()->move_speed);
+        sbufWriteU8(dst, verticalHoldConfig()->min_move_speed);
         sbufWriteU16(dst, verticalHoldConfig()->deadband);
         sbufWriteU8(dst, verticalHoldConfig()->max_tilt_deg);
         sbufWriteU16(dst, verticalHoldConfig()->engage_ms);
@@ -1410,7 +1410,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
     case MSP2_GET_THROTTLE_CONFIG:
         sbufWriteU8(dst, 'U');
         sbufWriteU8(dst, 'P');
-        sbufWriteU8(dst, 1);
+        sbufWriteU8(dst, 2);
         sbufWriteU8(dst, motorConfig()->dshotThrottleDeadband);
         sbufWriteU8(dst, armingConfig()->throttle_threshold);
         break;
@@ -3956,117 +3956,96 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         }
         break;
 
-#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
-    case MSP2_SET_HORIZ_HOLD: {
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != 25 ||
-            sbufReadU8(src) != 'U' || sbufReadU8(src) != 'P' || sbufReadU8(src) != 1) {
+#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS) && defined(USE_BARO) && defined(USE_MOTOR)
+    case MSP2_COMMIT_UNIFIED_CONFIG: {
+        // UP2: one complete transaction; reject legacy group writes and invalid/armed requests.
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != 55 ||
+            sbufReadU8(src) != 'U' || sbufReadU8(src) != 'P' || sbufReadU8(src) != 2) {
             return MSP_RESULT_ERROR;
         }
-        posholdShadowConfig_t next = *posholdShadowConfig();
-        next.position_p = sbufReadU8(src);
-        next.position_i = sbufReadU8(src);
-        next.position_d = sbufReadU8(src);
-        next.position_a = sbufReadU8(src);
-        next.max_angle = sbufReadU8(src);
-        next.brake_max_angle = sbufReadU8(src);
-        next.brake_exit_speed = sbufReadU16(src);
-        next.slew_max_speed = sbufReadU16(src);
-        next.slew_deadband = sbufReadU8(src);
-        next.gps_delay_ms = sbufReadU16(src);
-        next.gps_velocity_noise_cms = sbufReadU16(src);
-        next.declination_deg = sbufReadS16(src);
-        next.aux = sbufReadU8(src);
-        next.aux_min_us = sbufReadU16(src);
-        next.aux_max_us = sbufReadU16(src);
-        if (next.position_p > 200 ||
-            next.position_i > 200 ||
-            next.position_d > 200 ||
-            next.position_a > 200 ||
-            next.max_angle < 5 ||
-            next.max_angle > 50 ||
-            next.brake_max_angle < 5 ||
-            next.brake_max_angle > 50 ||
-            next.brake_exit_speed < 5 ||
-            next.brake_exit_speed > 100 ||
-            next.slew_max_speed < 50 ||
-            next.slew_max_speed > 2000 ||
-            next.slew_deadband > 25 ||
-            next.gps_delay_ms > 300 ||
-            next.gps_velocity_noise_cms < 1 ||
-            next.gps_velocity_noise_cms > 100 ||
-            next.declination_deg < -180 ||
-            next.declination_deg > 180 ||
-            next.aux > MAX_AUX_CHANNEL_COUNT ||
-            next.aux_min_us < 900 ||
-            next.aux_min_us > 2100 ||
-            next.aux_max_us < 900 ||
-            next.aux_max_us > 2100 ||
-            next.aux_min_us >= next.aux_max_us) {
+        posholdShadowConfig_t horizontal = *posholdShadowConfig();
+        horizontal.position_p = sbufReadU8(src);
+        horizontal.position_i = sbufReadU8(src);
+        horizontal.position_d = sbufReadU8(src);
+        horizontal.position_a = sbufReadU8(src);
+        horizontal.max_angle = sbufReadU8(src);
+        horizontal.brake_max_angle = sbufReadU8(src);
+        horizontal.brake_exit_speed = sbufReadU16(src);
+        horizontal.slew_max_speed = sbufReadU16(src);
+        horizontal.slew_deadband = sbufReadU8(src);
+        horizontal.gps_delay_ms = sbufReadU16(src);
+        horizontal.declination_deg = sbufReadS16(src);
+        horizontal.aux = sbufReadU8(src);
+        horizontal.aux_min_us = sbufReadU16(src);
+        horizontal.aux_max_us = sbufReadU16(src);
+        if (horizontal.position_p > 200 ||
+            horizontal.position_i > 200 ||
+            horizontal.position_d > 200 ||
+            horizontal.position_a > 200 ||
+            horizontal.max_angle < 5 ||
+            horizontal.max_angle > 50 ||
+            horizontal.brake_max_angle < 5 ||
+            horizontal.brake_max_angle > 50 ||
+            horizontal.brake_exit_speed < 5 ||
+            horizontal.brake_exit_speed > 100 ||
+            horizontal.slew_max_speed < 50 ||
+            horizontal.slew_max_speed > 2000 ||
+            horizontal.slew_deadband > 25 ||
+            horizontal.gps_delay_ms > 300 ||
+            horizontal.declination_deg < -180 ||
+            horizontal.declination_deg > 180 ||
+            horizontal.aux > MAX_AUX_CHANNEL_COUNT ||
+            horizontal.aux_min_us < 900 ||
+            horizontal.aux_min_us > 2100 ||
+            horizontal.aux_max_us < 900 ||
+            horizontal.aux_max_us > 2100 ||
+            horizontal.aux_min_us >= horizontal.aux_max_us) {
             return MSP_RESULT_ERROR;
         }
-        *posholdShadowConfigMutable() = next;
-        break;
-    }
-#endif
-
-#if defined(USE_ACC) && defined(USE_BARO)
-    case MSP2_SET_VERT_HOLD: {
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != 32 ||
-            sbufReadU8(src) != 'U' || sbufReadU8(src) != 'P' || sbufReadU8(src) != 1) {
-            return MSP_RESULT_ERROR;
-        }
-        verticalHoldConfig_t next = *verticalHoldConfig();
-        next.kp = sbufReadU16(src);
-        next.ki = sbufReadU16(src);
-        next.kd = sbufReadU16(src);
-        next.altitude_kp = sbufReadU16(src);
-        next.hover_pitch = sbufReadU16(src);
-        next.min_pitch = sbufReadS16(src);
-        next.max_v = sbufReadU16(src);
-        next.move_speed = sbufReadU16(src);
-        next.deadband = sbufReadU16(src);
-        next.max_tilt_deg = sbufReadU8(src);
-        next.engage_ms = sbufReadU16(src);
-        next.min_rpm = sbufReadU16(src);
-        next.tilt_comp = sbufReadU8(src);
-        next.aux = sbufReadU8(src);
-        next.aux_min_us = sbufReadU16(src);
-        next.aux_max_us = sbufReadU16(src);
-        if (next.kp > 1000 ||
-            next.ki > 1000 ||
-            next.kd > 1000 ||
-            next.altitude_kp > 500 ||
-            next.hover_pitch < 1 ||
-            next.hover_pitch > 300 ||
-            next.min_pitch < -300 ||
-            next.min_pitch > 0 ||
-            next.max_v < 1 ||
-            next.max_v > 500 ||
-            next.move_speed > 500 ||
-            next.deadband < 1 ||
-            next.deadband > 50 ||
-            next.max_tilt_deg < 5 ||
-            next.max_tilt_deg > 75 ||
-            next.engage_ms > 2000 ||
-            next.min_rpm > 10000 ||
-            next.tilt_comp > 100 ||
-            next.aux > MAX_AUX_CHANNEL_COUNT ||
-            next.aux_min_us < 900 ||
-            next.aux_min_us > 2100 ||
-            next.aux_max_us < 900 ||
-            next.aux_max_us > 2100 ||
-            next.aux_min_us >= next.aux_max_us) {
-            return MSP_RESULT_ERROR;
-        }
-        *verticalHoldConfigMutable() = next;
-        break;
-    }
-#endif
-
-#if defined(USE_MOTOR)
-    case MSP2_SET_THROTTLE_CONFIG: {
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != 5 ||
-            sbufReadU8(src) != 'U' || sbufReadU8(src) != 'P' || sbufReadU8(src) != 1) {
+        verticalHoldConfig_t vertical = *verticalHoldConfig();
+        vertical.kp = sbufReadU16(src);
+        vertical.ki = sbufReadU16(src);
+        vertical.kd = sbufReadU16(src);
+        vertical.altitude_kp = sbufReadU16(src);
+        vertical.hover_pitch = sbufReadU16(src);
+        vertical.min_pitch = sbufReadS16(src);
+        vertical.max_v = sbufReadU16(src);
+        vertical.move_speed = sbufReadU16(src);
+        vertical.min_move_speed = sbufReadU8(src);
+        vertical.deadband = sbufReadU16(src);
+        vertical.max_tilt_deg = sbufReadU8(src);
+        vertical.engage_ms = sbufReadU16(src);
+        vertical.min_rpm = sbufReadU16(src);
+        vertical.tilt_comp = sbufReadU8(src);
+        vertical.aux = sbufReadU8(src);
+        vertical.aux_min_us = sbufReadU16(src);
+        vertical.aux_max_us = sbufReadU16(src);
+        if (vertical.kp > 1000 ||
+            vertical.ki > 1000 ||
+            vertical.kd > 1000 ||
+            vertical.altitude_kp > 500 ||
+            vertical.hover_pitch < 1 ||
+            vertical.hover_pitch > 300 ||
+            vertical.min_pitch < -300 ||
+            vertical.min_pitch > 0 ||
+            vertical.max_v < 1 ||
+            vertical.max_v > 500 ||
+            vertical.move_speed > 500 ||
+            vertical.min_move_speed > 50 ||
+            (vertical.move_speed && vertical.min_move_speed * 10U > vertical.move_speed) ||
+            vertical.deadband < 1 ||
+            vertical.deadband > 50 ||
+            vertical.max_tilt_deg < 5 ||
+            vertical.max_tilt_deg > 75 ||
+            vertical.engage_ms > 2000 ||
+            vertical.min_rpm > 10000 ||
+            vertical.tilt_comp > 100 ||
+            vertical.aux > MAX_AUX_CHANNEL_COUNT ||
+            vertical.aux_min_us < 900 ||
+            vertical.aux_min_us > 2100 ||
+            vertical.aux_max_us < 900 ||
+            vertical.aux_max_us > 2100 ||
+            vertical.aux_min_us >= vertical.aux_max_us) {
             return MSP_RESULT_ERROR;
         }
         const uint8_t dshotThrottleDeadband = sbufReadU8(src);
@@ -4075,21 +4054,15 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
             throttle_threshold > 100) {
             return MSP_RESULT_ERROR;
         }
+        *posholdShadowConfigMutable() = horizontal;
+        *verticalHoldConfigMutable() = vertical;
         motorConfigMutable()->dshotThrottleDeadband = dshotThrottleDeadband;
         armingConfigMutable()->throttle_threshold = throttle_threshold;
-        break;
-    }
-#endif
-
-    case MSP2_COMMIT_UNIFIED_CONFIG:
-        // Same storage path as MSP_EEPROM_WRITE, but never defer an armed save.
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != 3 ||
-            sbufReadU8(src) != 'U' || sbufReadU8(src) != 'P' || sbufReadU8(src) != 1) {
-            return MSP_RESULT_ERROR;
-        }
         schedulerIgnoreTaskStateTime();
         writeReadEeprom(NULL);
         break;
+    }
+#endif
 
 #ifdef USE_SMARTFUEL
     case MSP2_SET_SMARTFUEL_CONFIG:

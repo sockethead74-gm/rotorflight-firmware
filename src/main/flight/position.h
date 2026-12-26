@@ -19,6 +19,7 @@
 
 void positionInit(void);
 void positionUpdate(void);
+void verticalHoldRefreshConfig(void);
 
 float getAltitude(void);
 float getVario(void);

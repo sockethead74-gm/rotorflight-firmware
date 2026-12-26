@@ -1049,7 +1049,6 @@ const clivalue_t valueTable[] = {
     { "horiz_hold_aux_min_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, aux_min_us) },
     { "horiz_hold_aux_max_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, aux_max_us) },
     { "horiz_hold_gps_delay_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 300 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, gps_delay_ms) },
-    { "horiz_hold_gps_vel_noise_mps_x100", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 100 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, gps_velocity_noise_cms) },
     { "horiz_hold_declination_deg", VAR_INT16 | MASTER_VALUE, .config.minmax = { -180, 180 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, declination_deg) },
     { "horiz_hold_kp", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_p) },
     { "horiz_hold_ki", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_i) },
@@ -1780,6 +1779,7 @@ const clivalue_t valueTable[] = {
     { "vert_hold_aux_channel", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, MAX_AUX_CHANNEL_COUNT }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, aux) },
     { "vert_hold_min_coll_deg_x10", VAR_INT16 | MASTER_VALUE, .config.minmax = { -300, 0 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, min_pitch) },
     { "vert_hold_deadband_deg_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 50 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, deadband) },
+    { "vert_hold_min_move_mps_x10", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 50 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, min_move_speed) },
     { "vert_hold_move_mps_x100", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 500 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, move_speed) },
     { "vert_hold_tilt_comp_pct", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, tilt_comp) },
 

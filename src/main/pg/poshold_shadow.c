@@ -6,7 +6,6 @@
 PG_REGISTER_WITH_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig, PG_POSHOLD_SHADOW_CONFIG, 1);
 PG_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig,
     .gps_delay_ms = 200,
-    .gps_velocity_noise_cms = 5,
     .declination_deg = 0,
     .position_p = 30,
     .position_i = 30,

@@ -15,6 +15,7 @@
 #include "rx/rx.h"
 #include "pg/poshold_shadow.h"
 #include <math.h>
+#include <string.h>
 
 typedef enum { WAIT_OFF, READY, REQUESTED, RECOVERING } gate_t;
 #define RECOVERY_HEALTHY_US 500000U
@@ -23,6 +24,8 @@ static bool recoveryHealthy;
 static uint32_t recoveryStartUs, recoveryGpsAccepted;
 static gate_t gate;
 static ps_fusion_t fusion;
+static posholdShadowConfig_t appliedConfig;
+static bool initialized;
 static bool request;
 typedef enum { CONTROL_NONE, CONTROL_BENCH, CONTROL_FLIGHT } controlMode_t;
 static controlMode_t controlMode;
@@ -113,13 +116,14 @@ static void setRequest(bool requested)
 void posholdShadowInit(void)
 {
     const posholdShadowConfig_t *settings=posholdShadowConfig();
+    appliedConfig=*settings;
+    initialized=true;
     const ps_config_t config={
         .referenceConfirmed=false,
         .provisionalDiagnostics=true,
         .provisionalControllerLog=true,
         .declinationEastDeg=(float)settings->declination_deg,
         .gpsDelayUs=(uint32_t)settings->gps_delay_ms*1000U,
-        .gpsVelocityNoiseCms=settings->gps_velocity_noise_cms,
         .tuning={.p=settings->position_p,.i=settings->position_i,
             .d=settings->position_d,.a=settings->position_a,.maxAngle=settings->max_angle,
             .brakeMaxAngle=settings->brake_max_angle,.brakeExitSpeed=settings->brake_exit_speed,
@@ -127,6 +131,12 @@ void posholdShadowInit(void)
     };
     // Navigation remains provisional; opt-in flight authority is independently gated.
     (void)posholdShadowConfigure(&config);
+}
+void posholdShadowRefreshConfig(void)
+{
+    if (initialized && !ARMING_FLAG(ARMED) && memcmp(&appliedConfig,posholdShadowConfig(),sizeof(appliedConfig))) {
+        posholdShadowInit();
+    }
 }
 bool posholdShadowConfigure(const ps_config_t *config)
 {
