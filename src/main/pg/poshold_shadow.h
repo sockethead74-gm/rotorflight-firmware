@@ -19,6 +19,31 @@ typedef struct {
     uint16_t aux_min_us, aux_max_us;
 #ifdef USE_3D_HOLD
     uint16_t hold3d_baro_drift_tau_s; // zero disables slow GPS correction
+    uint8_t hold3d_active;
+    uint8_t hold3d_upright_only;
+    uint8_t hold3d_vertical_only;
+    uint8_t hold3d_hover_adapt;
+    uint16_t hold3d_pos_kp;
+    uint16_t hold3d_vel_kp;
+    uint16_t hold3d_vel_ki;
+    uint16_t hold3d_vel_kd;
+    uint16_t hold3d_vel_z_kp;
+    uint16_t hold3d_vel_z_ki;
+    uint16_t hold3d_vel_z_kd;
+    uint16_t hold3d_max_accel;
+    uint16_t hold3d_max_decel;
+    uint16_t hold3d_max_angular_rate;
+    uint16_t hold3d_max_angular_accel;
+    uint16_t hold3d_align_collective_start_deg;
+    uint16_t hold3d_align_collective_full_deg;
+    uint16_t hold3d_min_rpm;
+    uint16_t hold3d_brake_exit_speed;
+    uint16_t hold3d_settle_ms;
+    uint16_t hold3d_engage_ms;
+    uint16_t hold3d_hover_up;
+    uint16_t hold3d_hover_inv;
+    int16_t hold3d_min_pitch;
+    int16_t hold3d_max_pitch;
 #endif
 } posholdShadowConfig_t;
 PG_DECLARE(posholdShadowConfig_t, posholdShadowConfig);

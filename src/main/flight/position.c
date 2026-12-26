@@ -43,6 +43,7 @@
 #include "flight/imu.h"
 #include "flight/pid.h"
 #include "flight/position.h"
+#include "flight/position_controller.h"
 
 
 typedef struct {
@@ -385,6 +386,9 @@ void verticalHoldReadLog(int32_t values[VH_LOG_COUNT])
 // Called each PID iteration, so AUX release never waits for the 100 Hz estimator.
 float verticalHoldApply(float manual)
 {
+#ifdef USE_3D_HOLD
+    if(hold3dOwnsControl()) return manual;
+#endif
 #if defined(USE_ACC) && defined(USE_BARO)
     const verticalHoldConfig_t *cfg = &vAppliedConfig;
     if (!cfg->aux || !vhIsActive(vController.mode)) return manual;

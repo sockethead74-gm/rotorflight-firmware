@@ -285,6 +285,25 @@ static float getSensorRPMf(uint8_t motor)
     return motorRpmFactor[motor] * erpm / motorRpmDiv[motor];
 }
 
+#ifdef USE_3D_HOLD
+static timeUs_t lastRpmUpdate;
+bool hold3dRpmHealthy(timeUs_t now,float minimum) {
+    if(!motorCount || !isMotorRpmSourceActive(0) || !lastRpmUpdate || (uint32_t)(now-lastRpmUpdate)>30000U ||
+       !(headSpeed>=minimum) || !(motorRpmRaw[0]*mainGearRatio>=minimum)) return false;
+#ifdef USE_DSHOT_TELEMETRY
+    if(motorRpmSource[0]==RPM_SRC_DSHOT_TELEM) return isDshotMotorTelemetryActive(0) &&
+       (uint32_t)(now-dshotTelemetryState.motorState[0].lastValidUs)<=100000U;
+#endif
+#ifdef USE_ESC_SENSOR
+    if(motorRpmSource[0]==RPM_SRC_ESC_SENSOR) {const escSensorData_t *d=getEscSensorData(0);return d && d->age<ESC_BATTERY_AGE_MAX && getEscSensorRPM(0)>0;}
+#endif
+#ifdef USE_FREQ_SENSOR
+    if(motorRpmSource[0]==RPM_SRC_FREQ_SENSOR) return getFreqSensorFreq(0)>0;
+#endif
+    return false;
+}
+#endif
+
 void motorUpdate(timeUs_t currentTimeUs)
 {
     if (ARMING_FLAG(ARMED)) {
@@ -311,6 +330,9 @@ void motorUpdate(timeUs_t currentTimeUs)
     }
 
     headSpeed = motorRpm[0] * mainGearRatio;
+#ifdef USE_3D_HOLD
+    lastRpmUpdate=currentTimeUs;
+#endif
     tailSpeed = motorRpm[(motorCount > 1) ? 1 : 0] * tailGearRatio;
 }
 

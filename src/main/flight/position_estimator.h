@@ -37,6 +37,8 @@ void hold3dStep(hold3dState_t *s, uint32_t now, const float a[3], bool imu, bool
 void hold3dInit(void);
 void hold3dCapture(timeUs_t now, const imuShadowSample_t *sample);
 void hold3dUpdate(timeUs_t now);
+unsigned hold3dEstimateFlags(timeUs_t now);
+bool hold3dGetEstimate(timeUs_t now,hold3dState_t *out);
 enum { H3_LOG_COUNT=17 };
 void hold3dReadLog(timeUs_t now, int32_t values[H3_LOG_COUNT]);
 #endif

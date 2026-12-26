@@ -224,6 +224,9 @@ FAST_CODE_NOINLINE bool pwmStartDshotMotorUpdate(void)
                 if (value != 0xffff) {
                     dshotTelemetryState.motorState[i].telemetryValue = value;
                     dshotTelemetryState.motorState[i].telemetryActive = true;
+#ifdef USE_3D_HOLD
+                dshotTelemetryState.motorState[i].lastValidUs = micros();
+#endif
                     if (i < 4) {
                         DEBUG_SET(DEBUG_DSHOT_RPM_TELEMETRY, i, value);
                     }

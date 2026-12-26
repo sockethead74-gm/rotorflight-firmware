@@ -5,7 +5,32 @@
 #include "pg/poshold_shadow.h"
 PG_REGISTER_WITH_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig, PG_POSHOLD_SHADOW_CONFIG, 1);
 #ifdef USE_3D_HOLD
-#define HOLD3D_DRIFT_DEFAULT .hold3d_baro_drift_tau_s = 60,
+#define HOLD3D_DRIFT_DEFAULT .hold3d_baro_drift_tau_s = 60, \
+    .hold3d_active = 0, \
+    .hold3d_upright_only = 1, \
+    .hold3d_vertical_only = 0, \
+    .hold3d_hover_adapt = 0, \
+    .hold3d_pos_kp = 100, \
+    .hold3d_vel_kp = 200, \
+    .hold3d_vel_ki = 30, \
+    .hold3d_vel_kd = 0, \
+    .hold3d_vel_z_kp = 200, \
+    .hold3d_vel_z_ki = 30, \
+    .hold3d_vel_z_kd = 0, \
+    .hold3d_max_accel = 300, \
+    .hold3d_max_decel = 300, \
+    .hold3d_max_angular_rate = 300, \
+    .hold3d_max_angular_accel = 1500, \
+    .hold3d_align_collective_start_deg = 45, \
+    .hold3d_align_collective_full_deg = 15, \
+    .hold3d_min_rpm = 1000, \
+    .hold3d_brake_exit_speed = 30, \
+    .hold3d_settle_ms = 300, \
+    .hold3d_engage_ms = 200, \
+    .hold3d_hover_up = 50, \
+    .hold3d_hover_inv = 50, \
+    .hold3d_min_pitch = -100, \
+    .hold3d_max_pitch = 100,
 #else
 #define HOLD3D_DRIFT_DEFAULT
 #endif

@@ -2,6 +2,7 @@
 #include "platform.h"
 #if defined(USE_3D_HOLD) || defined(HOLD3D_HOST_TEST)
 #include "flight/position_estimator.h"
+#include "flight/position_controller.h"
 #include "flight/imu_shadow.h"
 #include <math.h>
 #include <string.h>
@@ -268,7 +269,7 @@ void hold3dUpdate(timeUs_t now) {
 #endif
     if (imuFault || !anchored || t-lastImu>6000U || (count && t-queue[head].end>30000U)) {
         hold3dReset(&state); imuFault=false; observationReady=false; head=count=0; anchored=false; covered=0;
-        memset(weighted,0,sizeof(weighted)); return;
+        memset(weighted,0,sizeof(weighted)); lastBin=0; hold3dControllerUpdate(now); return;
     }
     while (count) {
         const h3Bin_t b=queue[head]; head=(head+1U)%H3_QUEUE; --count;
@@ -282,6 +283,14 @@ void hold3dUpdate(timeUs_t now) {
         hold3dStep(&state,b.end,b.a,true,b.mag,g,p,(float)posholdShadowConfig()->hold3d_baro_drift_tau_s);
         lastBin=b.end; rawUp=b.a[2];
     }
+    hold3dControllerUpdate(now);
+}
+unsigned hold3dEstimateFlags(timeUs_t now) {
+    return lastBin && anchored && !imuFault && (uint32_t)now-lastImu<=6000U && (uint32_t)now-lastBin<=30000U ? state.flags:0;
+}
+bool hold3dGetEstimate(timeUs_t now,hold3dState_t *out) {
+    if(!out || !hold3dEstimateFlags(now)) return false;
+    *out=state;return true;
 }
 static int32_t milli3(float f) {
     return imuShadowFinite(f)?(int32_t)lrintf(fmaxf(-2000000.0f,fminf(2000000.0f,f))*1000.0f):0;

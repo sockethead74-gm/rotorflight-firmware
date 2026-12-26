@@ -72,6 +72,9 @@ static void controlService(modeInputs_t in)
 }
 static bool controlAvailable(timeUs_t now,ps_diag_t *d)
 {
+#ifdef USE_3D_HOLD
+    if(hold3dOwnsControl()) { controlReady=false;controlApplied=false;angleFallback=false;return false; }
+#endif
     const modeInputs_t in=readModeInputs();
     controlService(in);
     if (!controlReady || !in.sw || !request || !ps_get_diag(&fusion,(uint32_t)now,d) ||

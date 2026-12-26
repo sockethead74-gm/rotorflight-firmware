@@ -3,6 +3,7 @@
 #include "flight/poshold_fusion.h"
 #include "flight/position.h"
 #include "flight/position_estimator.h"
+#include "flight/position_controller.h"
 #ifdef POSHOLD_SHADOW_ENABLED
 // Explicit bench configuration. No automatic heading certification.
 // Changing config resets history and requires a healthy switch OFF then ON.
@@ -44,7 +45,8 @@ enum {
     PH_TICK, PH_GPS_SEQ, PH_CTRL_TARGET_N, PH_CTRL_TARGET_E,
     PH_CTRL_ROLL, PH_CTRL_PITCH, PH_CTRL_N, PH_CTRL_E, PH_CTRL_FLAGS, PH_CTRL_VEL_N, PH_CTRL_VEL_E, PH_VERT_START, PH_3D_START=PH_VERT_START+VH_LOG_COUNT,
 #ifdef USE_3D_HOLD
-    PH_LOG_COUNT=PH_3D_START+H3_LOG_COUNT
+    PH_3DC_START=PH_3D_START+H3_LOG_COUNT,
+    PH_LOG_COUNT=PH_3DC_START+H3C_LOG_COUNT
 #else
     PH_LOG_COUNT=PH_3D_START
 #endif

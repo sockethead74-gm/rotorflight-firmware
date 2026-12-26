@@ -51,6 +51,7 @@
 #include "fc/runtime_config.h"
 
 #include "flight/position.h"
+#include "flight/position_controller.h"
 #include "flight/imu.h"
 #include "flight/mixer.h"
 #include "flight/rescue.h"
@@ -829,6 +830,9 @@ static float pidApplySetpoint(uint8_t axis)
         setpoint = acroTrainerApply(axis, setpoint);
     }
 #endif
+ #ifdef USE_3D_HOLD
+    setpoint = hold3dApplyRate(micros(),axis,setpoint);
+ #endif
     // Apply rescue
     setpoint = rescueApply(axis, setpoint);
 #endif
@@ -859,6 +863,9 @@ static void pidApplyCollective(void)
 
     // Apply vertical hold then preserve stock rescue priority.
     collective = verticalHoldApply(collective);
+#ifdef USE_3D_HOLD
+    collective = hold3dApplyCollective(micros(),collective);
+#endif
     collective = rescueApply(FD_COLL, collective);
     DEBUG_SET(DEBUG_VERTICAL_PID, 6, lrintf(collective * 1.2f)); // actual stabilized collective, centidegrees
     DEBUG_SET(DEBUG_VERTICAL_MOVE, 6, lrintf(collective * 1.2f));

@@ -96,6 +96,7 @@ COMMON_SRC = \
         flight/poshold_shadow_filter.c \
         flight/poshold_shadow_rf.c \
         flight/position_estimator.c \
+        flight/position_controller.c \
             flight/failsafe.c \
             flight/gps_rescue.c \
             flight/dyn_notch_filter.c \
