@@ -466,3 +466,8 @@
 #elif !defined(UNIT_TEST)
 #error "No resources defined for this Unified Target."
 #endif
+
+// Optional Nexus-X/XR feature cut, before common_post resolves dependencies.
+#if defined(USE_NEXUS_LEAN) && defined(STM32F7X2)
+#include "target/STM32_UNIFIED/nexus_lean.h"
+#endif

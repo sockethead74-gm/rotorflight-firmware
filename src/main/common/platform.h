@@ -127,4 +127,7 @@
 #include "target/common_deprecated_post.h"
 #include "target/common_post.h"
 #include "target/common_defaults_post.h"
+#if defined(USE_NEXUS_LEAN) && defined(STM32F7X2)
+#include "target/STM32_UNIFIED/nexus_lean_verify.h"
+#endif
 #endif
