@@ -603,7 +603,7 @@ static void testProvisionalAndDelay(void)
     for (unsigned pass=0;pass<2;pass++) {
         posholdShadowConfig_System=(posholdShadowConfig_t){
             .gps_delay_ms=pass?300:0,.reserved_velocity_noise=5,.declination_deg=0,
-            .position_p=30,.position_i=30,.position_d=30,.position_a=30,.max_angle=25,.brake_max_angle=45,.brake_exit_speed=20,.slew_max_speed=650,.slew_deadband=2};
+            .position_p=30,.position_i=30,.position_d=30,.position_a=30,.max_angle=25,.brake_max_angle=45,.brake_exit_speed=20,.legacy_slew_max_speed=650,.slew_max_speed_x10=65,.slew_deadband=2};
         posholdShadowInit();
         uint32_t t=UINT32_MAX-600000U;
         uint32_t seq=1;
