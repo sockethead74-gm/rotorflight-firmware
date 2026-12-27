@@ -54,7 +54,7 @@ function page:read()
     local function fail()
         if token~=generation then return end
         for _,group in ipairs(data) do for _,d in ipairs(group) do d.value=nil end end
-        finish("Need 3D Hold v0.2 / link",false)
+        finish("Need 3D Hold v0.3 / link",false)
     end
     local function nextGroup(gi)
         if token~=generation then return end

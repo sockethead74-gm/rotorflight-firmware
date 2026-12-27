@@ -1364,7 +1364,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
     case MSP2_GET_3D_HOLD_CONFIG:
         sbufWriteU8(dst, 'U');
         sbufWriteU8(dst, 'P');
-        sbufWriteU8(dst, 3);
+        sbufWriteU8(dst, 4);
         sbufWriteU8(dst, posholdShadowConfig()->hold3d_active);
         sbufWriteU8(dst, posholdShadowConfig()->hold3d_upright_only);
         sbufWriteU8(dst, posholdShadowConfig()->hold3d_vertical_only);
@@ -1376,7 +1376,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_vel_z_kp);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_vel_z_ki);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_vel_z_kd);
-        sbufWriteU16(dst, posholdShadowConfig()->hold3d_braking_accel);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_braking_accel_max);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_slew_accel);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_max_angular_rate);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_max_angular_accel);
@@ -1388,6 +1388,8 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_hover_pitch);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_min_rpm);
         sbufWriteU16(dst, posholdShadowConfig()->hold3d_baro_drift_tau_s);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_braking_accel_min);
+        sbufWriteU16(dst, posholdShadowConfig()->hold3d_braking_time_ms);
         break;
 #endif
     case MSP2_GET_HORIZ_HOLD:
@@ -3991,14 +3993,14 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
     case MSP2_COMMIT_3D_HOLD_CONFIG:
 #endif
     case MSP2_COMMIT_UNIFIED_CONFIG: {
-        // UP2 is unchanged. UP3 appends exactly 42 bytes of native settings.
+        // UP2 is unchanged. UP4 appends exactly 46 bytes of native settings.
 #ifdef USE_3D_HOLD
         const bool native = cmdMSP == MSP2_COMMIT_3D_HOLD_CONFIG;
 #else
         const bool native = false;
 #endif
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != (native ? 97 : 55) ||
-            sbufReadU8(src) != 'U' || sbufReadU8(src) != 'P' || sbufReadU8(src) != (native ? 3 : 2)) {
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != (native ? 101 : 55) ||
+            sbufReadU8(src) != 'U' || sbufReadU8(src) != 'P' || sbufReadU8(src) != (native ? 4 : 2)) {
             return MSP_RESULT_ERROR;
         }
         posholdShadowConfig_t horizontal = *posholdShadowConfig();
@@ -4107,7 +4109,7 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
             horizontal.hold3d_vel_z_kp = sbufReadU16(src);
             horizontal.hold3d_vel_z_ki = sbufReadU16(src);
             horizontal.hold3d_vel_z_kd = sbufReadU16(src);
-            horizontal.hold3d_braking_accel = sbufReadU16(src);
+            horizontal.hold3d_braking_accel_max = sbufReadU16(src);
             horizontal.hold3d_slew_accel = sbufReadU16(src);
             horizontal.hold3d_max_angular_rate = sbufReadU16(src);
             horizontal.hold3d_max_angular_accel = sbufReadU16(src);
@@ -4119,6 +4121,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
             horizontal.hold3d_hover_pitch = sbufReadU16(src);
             horizontal.hold3d_min_rpm = sbufReadU16(src);
             horizontal.hold3d_baro_drift_tau_s = sbufReadU16(src);
+            horizontal.hold3d_braking_accel_min = sbufReadU16(src);
+            horizontal.hold3d_braking_time_ms = sbufReadU16(src);
             if (horizontal.hold3d_active > 1 ||
                 horizontal.hold3d_upright_only > 1 ||
                 horizontal.hold3d_vertical_only > 1 ||
@@ -4133,8 +4137,10 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
                 horizontal.hold3d_vel_z_kp > 1000 ||
                 horizontal.hold3d_vel_z_ki > 1000 ||
                 horizontal.hold3d_vel_z_kd > 1000 ||
-                horizontal.hold3d_braking_accel < 1 ||
-                horizontal.hold3d_braking_accel > 10000 ||
+                horizontal.hold3d_braking_accel_max < 1 ||
+                horizontal.hold3d_braking_accel_max > 10000 ||
+                horizontal.hold3d_braking_accel_min > horizontal.hold3d_braking_accel_max ||
+                horizontal.hold3d_braking_time_ms < 1 ||
                 horizontal.hold3d_slew_accel < 1 ||
                 horizontal.hold3d_slew_accel > 10000 ||
                 horizontal.hold3d_max_angular_rate < 1 ||

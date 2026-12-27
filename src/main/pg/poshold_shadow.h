@@ -31,7 +31,7 @@ typedef struct {
     uint16_t hold3d_vel_z_ki;
     uint16_t hold3d_vel_z_kd;
     uint16_t hold3d_slew_accel;
-    uint16_t hold3d_braking_accel;
+    uint16_t hold3d_braking_accel_max;
     uint16_t hold3d_max_angular_rate;
     uint16_t hold3d_max_angular_accel;
     uint16_t hold3d_align_collective_start_deg;
@@ -46,6 +46,10 @@ typedef struct {
     int16_t reserved_hold3d_max_pitch;
 #endif
     uint16_t slew_max_speed_x10; // tenths of m/s
+#ifdef USE_3D_HOLD
+    uint16_t hold3d_braking_accel_min; // append: preserve v0.2 EEPROM prefix
+    uint16_t hold3d_braking_time_ms;
+#endif
 } posholdShadowConfig_t;
 PG_DECLARE(posholdShadowConfig_t, posholdShadowConfig);
 

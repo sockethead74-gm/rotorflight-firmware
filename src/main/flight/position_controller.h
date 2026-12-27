@@ -1,23 +1,33 @@
-// GPL-3.0-or-later. 3D Hold v0.2, controller core and flight adapter.
+// GPL-3.0-or-later. 3D Hold v0.3, controller core and flight adapter.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 typedef enum { H3C_OFF, H3C_ALIGN, H3C_BRAKE, H3C_HOLD, H3C_SLEW } h3cMode_t;
 typedef struct {
-    float kpPos,kp,ki,kd,kpZ,kiZ,kdZ,brakingAccel,slewAccel,rate,angularAccel,alignStart,alignFull,exitSpeed,settle,blend;
+    float kpPos,kp,ki,kd,kpZ,kiZ,kdZ,brakingAccel,brakingMin,brakingTime,slewAccel,rate,angularAccel,alignStart,alignFull,exitSpeed,settle,blend;
     float hoverPitch,pitchMin,pitchMax,maxXY,maxZ,minZ,deadbandXY,deadbandZ;
     bool uprightOnly,verticalOnly,adapt;
 } h3cConfig_t;
 typedef struct {
     float p[3],v[3],a[3],r[3][3],yaw,cyclic[2],pitch,gyro[2],dt;
     bool request,valid;
+    float appliedPitch;
+    bool captureSampleValid;
 } h3cInput_t;
+enum {
+    H3C_LIMIT_TARGET=1U<<0, H3C_LIMIT_COLLECTIVE=1U<<1,
+    H3C_LIMIT_ALIGNMENT=1U<<2, H3C_LIMIT_BLEND=1U<<3,
+    H3C_LIMIT_RATE=1U<<4, H3C_LIMIT_ANG_ACCEL=1U<<5
+};
 typedef struct {
     h3cMode_t mode;
     float sign, thrustSign; // recovery orientation, instantaneous signed thrust
     float target[3], vref[3], integral[3], accel[3], thrust[3], rate[2], pitch;
     float alignment,authority,settled,elapsed,hover,engagePitch;
-    float neutralPitch;
+    float neutralPitch,captureTime,captureSum;
+    float targetAccel[3],accelLimit;
+    uint32_t limitFlags;
+    bool neutralCaptured;
     bool established, neutralReady, saturated, valid;
 } h3cState_t;
 void h3cReset(h3cState_t *s);
@@ -28,6 +38,6 @@ void hold3dControllerUpdate(timeUs_t now);
 bool hold3dOwnsControl(void);
 float hold3dApplyRate(timeUs_t now,unsigned axis,float manual);
 float hold3dApplyCollective(timeUs_t now,float manual);
-enum { H3C_LOG_COUNT=21 };
+enum { H3C_LOG_COUNT=31 };
 void hold3dReadControllerLog(timeUs_t now,int32_t out[H3C_LOG_COUNT]);
 #endif

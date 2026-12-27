@@ -18,7 +18,9 @@ PG_REGISTER_WITH_RESET_TEMPLATE(posholdShadowConfig_t, posholdShadowConfig, PG_P
     .hold3d_vel_z_ki = 196, \
     .hold3d_vel_z_kd = 0, \
     .hold3d_slew_accel = 300, \
-    .hold3d_braking_accel = 1000, \
+    .hold3d_braking_accel_max = 1000, \
+    .hold3d_braking_accel_min = 200, \
+    .hold3d_braking_time_ms = 1000, \
     .hold3d_max_angular_rate = 300, \
     .hold3d_max_angular_accel = 1500, \
     .hold3d_align_collective_start_deg = 45, \
