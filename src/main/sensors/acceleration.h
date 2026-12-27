@@ -32,9 +32,9 @@ typedef struct acc_s {
     uint16_t sampleRateHz;
     float accADC[XYZ_AXIS_COUNT];
     bool isAccelUpdatedAtLeastOnce;
-#ifdef USE_IMU_SHADOW
-    uint32_t shadowLastSampleUs; // low 32 bits of successful ACC task time
-    bool shadowWindowCalibrated;
+#ifdef USE_GPS_HOLD
+    uint32_t gpsHoldLastSampleUs; // low 32 bits of successful ACC task time
+    bool gpsHoldWindowCalibrated;
 #endif
     timeUs_t sampleTimeUs; // Last successfully processed accelerometer sample.
 } acc_t;

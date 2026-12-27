@@ -57,8 +57,8 @@
 
 #include "flight/position.h"
 #include "flight/imu.h"
-#include "flight/poshold_shadow_rf.h"
-#include "flight/position_estimator.h"
+#include "flight/imu.h"
+#include "flight/gps_hold_estimator.h"
 #include "flight/mixer.h"
 #include "flight/pid.h"
 
@@ -160,11 +160,13 @@ static void taskHandleSerial(timeUs_t currentTimeUs)
     mspSerialProcess(evaluateMspData, mspFcProcessCommand, mspFcProcessReply);
 }
 
-#ifdef POSHOLD_SHADOW_ENABLED
-static void taskUpdateAttitudeShadow(timeUs_t currentTimeUs)
+#ifdef USE_GPS_HOLD
+static void taskUpdateAttitudeGpsHold(timeUs_t currentTimeUs)
 {
     imuUpdateAttitude(currentTimeUs);
-    posholdShadowCapture(currentTimeUs);
+    gpsHoldImuSample_t sample;
+    const bool valid=gpsHoldGetImuSample(currentTimeUs,&sample);
+    gpsHoldCapture(currentTimeUs,valid?&sample:NULL);
 }
 #endif
 
@@ -360,12 +362,9 @@ task_attribute_t task_attributes[TASK_COUNT] = {
     [TASK_PID] = DEFINE_TASK("PID", NULL, NULL, taskMainPidLoop, TASK_GYROPID_DESIRED_PERIOD, TASK_PRIORITY_REALTIME),
 #ifdef USE_ACC
     [TASK_ACCEL] = DEFINE_TASK("ACC", NULL, NULL, taskUpdateAccelerometer, TASK_PERIOD_HZ(1000), TASK_PRIORITY_MEDIUM),
-#ifdef POSHOLD_SHADOW_ENABLED
-    [TASK_ATTITUDE] = DEFINE_TASK("ATTITUDE", NULL, NULL, taskUpdateAttitudeShadow, TASK_PERIOD_HZ(500), TASK_PRIORITY_MEDIUM),
-    [TASK_POSHOLD_SHADOW] = DEFINE_TASK("POSHOLD_SHADOW", NULL, posholdShadowUpdateCheck, posholdShadowUpdate, TASK_PERIOD_HZ(100), TASK_PRIORITY_LOW),
-#ifdef USE_3D_HOLD
-    [TASK_3D_HOLD] = DEFINE_TASK("3D_HOLD", NULL, NULL, hold3dUpdate, TASK_PERIOD_HZ(200), TASK_PRIORITY_LOW),
-#endif
+#ifdef USE_GPS_HOLD
+    [TASK_ATTITUDE] = DEFINE_TASK("ATTITUDE", NULL, NULL, taskUpdateAttitudeGpsHold, TASK_PERIOD_HZ(500), TASK_PRIORITY_MEDIUM),
+    [TASK_GPS_HOLD] = DEFINE_TASK("GPS_HOLD", NULL, NULL, gpsHoldUpdate, TASK_PERIOD_HZ(200), TASK_PRIORITY_LOW),
 #else
     [TASK_ATTITUDE] = DEFINE_TASK("ATTITUDE", NULL, NULL, imuUpdateAttitude, TASK_PERIOD_HZ(500), TASK_PRIORITY_MEDIUM),
 #endif
@@ -537,15 +536,9 @@ void tasksInit(void)
     setTaskEnabled(TASK_GPS, featureIsEnabled(FEATURE_GPS));
 #endif
 
-#ifdef POSHOLD_SHADOW_ENABLED
-    // Diagnostic-only provisional reference. No estimator output reaches control.
-    posholdShadowInit();
-#ifdef USE_3D_HOLD
-    hold3dInit();
-    setTaskEnabled(TASK_3D_HOLD, sensors(SENSOR_ACC) && acc.sampleRateHz);
-#endif
-    setTaskEnabled(TASK_POSHOLD_SHADOW, featureIsEnabled(FEATURE_GPS) &&
-        sensors(SENSOR_ACC) && acc.sampleRateHz && sensors(SENSOR_MAG));
+#ifdef USE_GPS_HOLD
+    gpsHoldInit();
+    setTaskEnabled(TASK_GPS_HOLD, sensors(SENSOR_ACC) && acc.sampleRateHz);
 #endif
 
 #ifdef USE_MAG

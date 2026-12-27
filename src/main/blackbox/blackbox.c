@@ -63,7 +63,8 @@
 #include "flight/mixer.h"
 #include "flight/pid.h"
 #include "flight/imu.h"
-#include "flight/poshold_shadow_rf.h"
+#include "flight/gps_hold_estimator.h"
+#include "flight/gps_hold_controller.h"
 #include "flight/rpm_filter.h"
 #include "flight/servos.h"
 #include "flight/governor.h"
@@ -75,7 +76,7 @@
 #include "io/serial.h"
 
 #include "pg/blackbox.h"
-#include "pg/poshold_shadow.h"
+#include "pg/gps_hold.h"
 #include "pg/motor.h"
 #include "pg/rx.h"
 
@@ -311,48 +312,7 @@ static const blackboxDeltaFieldDefinition_t blackboxMainFields[] =
     {"debug",       6, SIGNED,   .Ipredict = PREDICT(0),       .Iencode = ENCODING(SIGNED_VB),    .Ppredict = PREDICT(PREVIOUS),      .Pencode = ENCODING(SIGNED_VB),  CONDITION(DEBUG)},
     {"debug",       7, SIGNED,   .Ipredict = PREDICT(0),       .Iencode = ENCODING(SIGNED_VB),    .Ppredict = PREDICT(PREVIOUS),      .Pencode = ENCODING(SIGNED_VB),  CONDITION(DEBUG)},
 
-#ifdef POSHOLD_SHADOW_ENABLED
-    {"phPos", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phPos", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phVel", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phVel", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phAcc", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phAcc", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phImuAcc", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phImuAcc", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phEstAcc", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phEstAcc", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phFlags", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phImuSeq", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phImuAgeUs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phBinAgeUs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phGpsAgeUs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phGpsAccepted", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phGpsRejected", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phResets", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phClockResidualUs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phTick", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phGpsSeq", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phCtrlTarget", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phCtrlTarget", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phCtrlRP", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phCtrlRP", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phCtrlNE", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phCtrlNE", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phCtrlFlags", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phCtrlVel", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"phCtrlVel", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"vhZ", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"vhV", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"vhTargetZ", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"vhTargetV", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"vhManual", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"vhCommand", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"vhApplied", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"vhNeutral", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"vhCaptureMs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-    {"vhFlags", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-#ifdef USE_3D_HOLD
+#ifdef USE_GPS_HOLD
     {"h3Pos", 0, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"h3Pos", 1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"h3Pos", 2, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
@@ -370,6 +330,7 @@ static const blackboxDeltaFieldDefinition_t blackboxMainFields[] =
     {"h3RawAccelUp", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"h3Tick", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"h3GpsRejected", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3EstimatorAgeUs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"h3cTargetN", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"h3cTargetE", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"h3cTargetU", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
@@ -401,7 +362,11 @@ static const blackboxDeltaFieldDefinition_t blackboxMainFields[] =
     {"h3cLimitFlags", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"h3cNeutral", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"h3cNeutralCapture", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
-#endif
+    {"h3cOutputAgeUs", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cAppliedRollRate", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cAppliedPitchRate", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cAppliedCollective", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cManualCollective", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
 #endif
 };
 
@@ -537,8 +502,8 @@ typedef struct blackboxMainState_s {
     int16_t servo[MAX_SUPPORTED_SERVOS];
 
     int32_t debug[DEBUG_VALUE_COUNT];
-#ifdef POSHOLD_SHADOW_ENABLED
-    int32_t poshold[PH_LOG_COUNT];
+#ifdef USE_GPS_HOLD
+    int32_t poshold[(H3_LOG_COUNT+H3C_LOG_COUNT)];
 #endif
 
 } blackboxMainState_t;
@@ -767,7 +732,7 @@ static bool testBlackboxConditionUncached(FlightLogFieldCondition condition)
         return (debugMode != DEBUG_NONE);
 
     case CONDITION(POSHOLD):
-#ifdef POSHOLD_SHADOW_ENABLED
+#ifdef USE_GPS_HOLD
         return isFieldEnabled(FIELD_SELECT(POSHOLD));
 #else
         return false;
@@ -832,11 +797,11 @@ static void blackboxSetState(BlackboxState newState)
     blackboxState = newState;
 }
 
-#ifdef POSHOLD_SHADOW_ENABLED
+#ifdef USE_GPS_HOLD
 static void writePosholdFields(const int32_t *current,const int32_t *previous)
 {
     if (!testBlackboxCondition(CONDITION(POSHOLD))) return;
-    for (unsigned i=0;i<PH_LOG_COUNT;i++)
+    for (unsigned i=0;i<(H3_LOG_COUNT+H3C_LOG_COUNT);i++)
         blackboxWriteSignedVB(current[i]-(previous?previous[i]:0));
 }
 #endif
@@ -985,7 +950,7 @@ static void writeIntraframe(void)
     if (testBlackboxCondition(CONDITION(DEBUG))) {
         blackboxWriteSignedVBArray(blackboxCurrent->debug, DEBUG_VALUE_COUNT);
     }
-#ifdef POSHOLD_SHADOW_ENABLED
+#ifdef USE_GPS_HOLD
     writePosholdFields(blackboxCurrent->poshold,NULL);
 #endif
 
@@ -1203,7 +1168,7 @@ static void writeInterframe(void)
         CALC_DELTAS(deltas, blackboxCurrent->debug, blackboxPrev->debug, DEBUG_VALUE_COUNT);
         blackboxWriteSignedVBArray(deltas, DEBUG_VALUE_COUNT);
     }
-#ifdef POSHOLD_SHADOW_ENABLED
+#ifdef USE_GPS_HOLD
     writePosholdFields(blackboxCurrent->poshold,blackboxPrev->poshold);
 #endif
 
@@ -1438,9 +1403,9 @@ static void writeGPSFrame(timeUs_t currentTimeUs)
     // UINT32_MAX means no calibrated compass sample is available.
     uint32_t magAgeUs = UINT32_MAX;
     bool magFresh = false;
-#if defined(USE_MAG) && defined(USE_IMU_SHADOW)
-    if (sensors(SENSOR_MAG) && mag.shadowHasSample && compassIsCalibrationComplete()) {
-        magAgeUs = (uint32_t)(micros() - mag.shadowLastSampleUs);
+#if defined(USE_MAG) && defined(USE_GPS_HOLD)
+    if (sensors(SENSOR_MAG) && mag.gpsHoldHasSample && compassIsCalibrationComplete()) {
+        magAgeUs = (uint32_t)(micros() - mag.gpsHoldLastSampleUs);
         magFresh = magAgeUs <= 300000U && compassIsHealthy();
     }
 #endif
@@ -1581,19 +1546,10 @@ static void loadMainState(timeUs_t currentTimeUs)
     for (int i = 0; i < DEBUG_VALUE_COUNT; i++) {
         blackboxCurrent->debug[i] = debug[i];
     }
-#ifdef POSHOLD_SHADOW_ENABLED
-    // Use existing eight debug fields and the normal I/P frame encoder.
-    // This is a read-only copy, never a setpoint or controller update.
+#ifdef USE_GPS_HOLD
     if (testBlackboxCondition(CONDITION(POSHOLD))) {
-        posholdShadowReadFusionLog(currentTimeUs,blackboxCurrent->poshold);
-        verticalHoldReadLog(&blackboxCurrent->poshold[PH_VERT_START]);
-#ifdef USE_3D_HOLD
-        hold3dReadLog(currentTimeUs,&blackboxCurrent->poshold[PH_3D_START]);
-        hold3dReadControllerLog(currentTimeUs,&blackboxCurrent->poshold[PH_3DC_START]);
-#endif
-    }
-    if (debugMode == DEBUG_POSHOLD_SHADOW) {
-        posholdShadowReadLog(currentTimeUs, blackboxCurrent->debug);
+        gpsHoldReadLog(currentTimeUs,blackboxCurrent->poshold);
+        gpsHoldReadControllerLog(currentTimeUs,&blackboxCurrent->poshold[H3_LOG_COUNT]);
     }
 #endif
 
@@ -1787,18 +1743,42 @@ static bool blackboxWriteSysinfo(void)
         BLACKBOX_PRINT_HEADER_LINE("P interval", "%d",                      blackboxPInterval);
         BLACKBOX_PRINT_HEADER_LINE("P ratio", "%d",                         blackboxIInterval / blackboxPInterval);
         BLACKBOX_PRINT_HEADER_LINE("features", "%d",                        featureConfig()->enabledFeatures);
-#ifdef POSHOLD_SHADOW_ENABLED
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_gps_delay_ms", "%u", posholdShadowConfig()->gps_delay_ms);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_declination_deg", "%d", posholdShadowConfig()->declination_deg);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_kp", "%u", posholdShadowConfig()->position_p);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_ki", "%u", posholdShadowConfig()->position_i);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_kd", "%u", posholdShadowConfig()->position_d);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_ka", "%u", posholdShadowConfig()->position_a);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_max_tilt_deg", "%u", posholdShadowConfig()->max_angle);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_brake_tilt_deg", "%u", posholdShadowConfig()->brake_max_angle);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_brake_exit_mps_x100", "%u", posholdShadowConfig()->brake_exit_speed);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_move_mps_x10", "%u", posholdShadowConfig()->slew_max_speed_x10);
-        BLACKBOX_PRINT_HEADER_LINE("horiz_hold_deadband_pct", "%u", posholdShadowConfig()->slew_deadband);
+#ifdef USE_GPS_HOLD
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_active", "%u", gpsHoldConfig()->active);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_upright_only", "%u", gpsHoldConfig()->upright_only);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_vertical_only", "%u", gpsHoldConfig()->vertical_only);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_aux_channel", "%u", gpsHoldConfig()->aux_channel);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_aux_min_us", "%u", gpsHoldConfig()->aux_min_us);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_aux_max_us", "%u", gpsHoldConfig()->aux_max_us);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_min_rpm", "%u", gpsHoldConfig()->min_rpm);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_sensor_delay_ms", "%u", gpsHoldConfig()->sensor_delay_ms);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_declination_deg", "%d", gpsHoldConfig()->declination_deg);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_baro_drift_tau_s", "%u", gpsHoldConfig()->baro_drift_tau_s);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_pos_kp", "%u", gpsHoldConfig()->pos_kp);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_vel_kp", "%u", gpsHoldConfig()->vel_kp);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_vel_ki", "%u", gpsHoldConfig()->vel_ki);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_vel_kd", "%u", gpsHoldConfig()->vel_kd);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_vel_z_kp", "%u", gpsHoldConfig()->vel_z_kp);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_vel_z_ki", "%u", gpsHoldConfig()->vel_z_ki);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_vel_z_kd", "%u", gpsHoldConfig()->vel_z_kd);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_braking_accel_max", "%u", gpsHoldConfig()->braking_accel_max);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_braking_accel_min", "%u", gpsHoldConfig()->braking_accel_min);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_slew_accel", "%u", gpsHoldConfig()->slew_accel);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_braking_time_ms", "%u", gpsHoldConfig()->braking_time_ms);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_brake_exit_velocity_x_10", "%u", gpsHoldConfig()->brake_exit_velocity_x_10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_settle_ms", "%u", gpsHoldConfig()->settle_ms);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_max_angular_rate", "%u", gpsHoldConfig()->max_angular_rate);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_max_angular_accel", "%u", gpsHoldConfig()->max_angular_accel);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_max_horz_slew_velocity", "%u", gpsHoldConfig()->max_horz_slew_velocity);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_max_vert_slew_velocity", "%u", gpsHoldConfig()->max_vert_slew_velocity);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_min_vert_slew_velocity_x_10", "%u", gpsHoldConfig()->min_vert_slew_velocity_x_10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_hover_pitch_x_10", "%u", gpsHoldConfig()->hover_pitch_x_10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_align_collective_start_deg", "%u", gpsHoldConfig()->align_collective_start_deg);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_align_collective_full_deg", "%u", gpsHoldConfig()->align_collective_full_deg);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_engage_ms", "%u", gpsHoldConfig()->engage_ms);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_collective_deadband_x_10", "%u", gpsHoldConfig()->collective_deadband_x_10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_cyclic_deadband_pct", "%u", gpsHoldConfig()->cyclic_deadband_pct);
+
 #endif
         BLACKBOX_PRINT_HEADER_LINE("gyro_scale","0x%x",                     castFloatBytesToInt(1.0f));
 #if defined(USE_ACC)

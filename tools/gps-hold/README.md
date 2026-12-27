@@ -1,0 +1,5 @@
+# GPS Hold v0.4 (Nexus-X)
+Standalone native 3-axis controller/estimator from 3dhold.3. Legacy horizontal/vertical flight loops are removed. GPS Hold is inactive on a fresh config. No new recovery, navigation or rescue behavior.
+The GPS Hold v2 PG migrates an intact v0.3 PG-1009 v1 record and PG-1010 v0 vertical slew record when EEPROM is retained. It rounds whole-unit acceleration and slew values and changes the old default 0.30 m/s brake threshold to 0.6 m/s. A nondefault threshold rounds to tenths. Save and review tuning and AUX/RPM before flight; if flash/EEPROM is erased, defaults apply. Back up original configuration; no promise of backward EEPROM compatibility.
+The old mode ID and old vertical PG ID are reserved for migration/compatibility only. They cannot grant control authority.
+Blackbox: blackbox_log_poshold; estimator age and controller age in microseconds (-1 if unavailable), applied roll/pitch rates in milli-degrees/s, collective in milli-degrees. Existing h3/h3c field names kept for analysis compatibility. Additional timing data is software age, not measured aerodynamic latency.

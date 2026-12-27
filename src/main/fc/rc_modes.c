@@ -216,16 +216,16 @@ void analyzeModeActivationConditions(void)
     for (uint8_t i = 0; i < MAX_MODE_ACTIVATION_CONDITION_COUNT; i++) {
         const modeActivationCondition_t *mac = modeActivationConditions(i);
         // Invalid stored IDs must not reach bit-array accesses, including
-        // a v0.3d shadow MAC restored into a feature-disabled build.
+        // a retired GPS Hold MAC restored into a feature-disabled build.
         if (mac->modeId >= CHECKBOX_ITEM_COUNT || mac->linkedTo >= CHECKBOX_ITEM_COUNT) {
             continue;
         }
-        // Shadow must not drive any real flight mode via a linked condition.
-        if (mac->linkedTo == BOXPOSHOLDSHADOW || (mac->modeId == BOXPOSHOLDSHADOW && mac->linkedTo)) {
+        // Retired mode must not drive any real flight mode via a linked condition.
+        if (mac->linkedTo == BOXGPSHOLD_RETIRED || (mac->modeId == BOXGPSHOLD_RETIRED && mac->linkedTo)) {
             continue;
         }
         // Keep the legacy ID resolvable but always inert.
-        if (mac->modeId == BOXPOSHOLDSHADOW) {
+        if (mac->modeId == BOXGPSHOLD_RETIRED) {
             continue;
         }
         if (mac->linkedTo) {

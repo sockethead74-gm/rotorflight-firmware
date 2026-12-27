@@ -28,9 +28,9 @@
 
 typedef struct mag_s {
     float magADC[XYZ_AXIS_COUNT];
-#ifdef USE_IMU_SHADOW
-    uint32_t shadowLastSampleUs; // low 32 bits of successful MAG task time
-    bool shadowHasSample;
+#ifdef USE_GPS_HOLD
+    uint32_t gpsHoldLastSampleUs; // low 32 bits of successful MAG task time
+    bool gpsHoldHasSample;
 #endif
 } mag_t;
 

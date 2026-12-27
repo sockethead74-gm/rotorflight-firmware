@@ -65,10 +65,10 @@ float getCosTiltAngle(void);
 void getQuaternion(quaternion * q);
 void imuUpdateAttitude(timeUs_t currentTimeUs);
 
-#if defined(USE_ACC) && defined(USE_IMU_SHADOW)
-#include "flight/imu_shadow.h"
+#if defined(USE_ACC) && defined(USE_GPS_HOLD)
+#include "flight/gps_hold_imu.h"
 // Cooperative task only. False => zeroed output; no controller authority.
-bool imuGetShadowSample(timeUs_t now, imuShadowSample_t *out);
+bool gpsHoldGetImuSample(timeUs_t now, gpsHoldImuSample_t *out);
 #endif
 
 void imuInit(void);

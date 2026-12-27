@@ -1,5 +1,5 @@
 /*
- * Experimental vertical inertial/barometric estimator (shadow mode only).
+ * GPS Hold vertical inertial/barometric estimator.
  * Coordinates: positive up; SI units. No actuator interfaces.
  */
 #pragma once
@@ -90,4 +90,5 @@ static inline bool verticalEstimatorUpdateBaro(verticalEstimator_t *s, float mea
     }
     return verticalEstimatorHealthy(s);
 }
+
 

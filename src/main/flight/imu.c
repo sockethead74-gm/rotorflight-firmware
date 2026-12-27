@@ -88,9 +88,9 @@ static bool imuUpdated = false;
 
 float accAverage[XYZ_AXIS_COUNT];
 
-#if defined(USE_ACC) && defined(USE_IMU_SHADOW)
-static imuShadowSample_t shadowSample;
-static uint32_t shadowSequence;
+#if defined(USE_ACC) && defined(USE_GPS_HOLD)
+static gpsHoldImuSample_t gpsHoldSample;
+static uint32_t gpsHoldSequence;
 #endif
 
 bool canUseGPSHeading = true;
@@ -163,9 +163,9 @@ void imuConfigure(void)
 
 void imuInit(void)
 {
-#if defined(USE_ACC) && defined(USE_IMU_SHADOW)
-    shadowSample = (imuShadowSample_t){0};
-    shadowSequence = 0;
+#if defined(USE_ACC) && defined(USE_GPS_HOLD)
+    gpsHoldSample = (gpsHoldImuSample_t){0};
+    gpsHoldSequence = 0;
 #endif
 #ifdef USE_GPS
     canUseGPSHeading = true;
@@ -515,26 +515,26 @@ static void imuCalculateEstimatedAttitude(timeUs_t currentTimeUs)
 
     imuUpdateEulerAngles();
 
-#ifdef USE_IMU_SHADOW
+#ifdef USE_GPS_HOLD
     // Do not use useAcc as a validity gate: the Mahony 0.9-1.1g
     // correction gate is not an accelerometer translation validity test.
-    bool shadowMagAvailable = false;
-    uint32_t shadowMagUs = 0;
+    bool gpsHoldMagAvailable = false;
+    uint32_t gpsHoldMagUs = 0;
 #ifdef USE_MAG
-    shadowMagUs = mag.shadowLastSampleUs;
-    shadowMagAvailable = useMag && mag.shadowHasSample && compassIsCalibrationComplete()
-        && imuShadowAgeOK((uint32_t)currentTimeUs, shadowMagUs, IMU_SHADOW_MAG_MAX_AGE_US);
+    gpsHoldMagUs = mag.gpsHoldLastSampleUs;
+    gpsHoldMagAvailable = useMag && mag.gpsHoldHasSample && compassIsCalibrationComplete()
+        && gpsHoldImuAgeOK((uint32_t)currentTimeUs, gpsHoldMagUs, GPS_HOLD_IMU_MAG_MAX_AGE_US);
 #endif
     // Snapshot only; never feed these results into the AHRS or cyclic path.
-    shadowSample.valid = false;
-    if (attitudeIsEstablished && accFresh && acc.shadowWindowCalibrated &&
+    gpsHoldSample.valid = false;
+    if (attitudeIsEstablished && accFresh && acc.gpsHoldWindowCalibrated &&
         accIsCalibrationComplete() && accHasBeenCalibrated() &&
-        deltaT > 0 && deltaT <= (timeDelta_t)IMU_SHADOW_ACC_MAX_AGE_US &&
-        imuShadowAgeOK((uint32_t)currentTimeUs, acc.shadowLastSampleUs, IMU_SHADOW_ACC_MAX_AGE_US)) {
-        if (imuShadowBuild(&shadowSample, rMat, accAverage, acc.dev.acc_1G_rec,
-                attitude.values.yaw, (uint32_t)currentTimeUs, acc.shadowLastSampleUs,
-                shadowMagUs, shadowMagAvailable, shadowSequence + 1U)) {
-            ++shadowSequence;
+        deltaT > 0 && deltaT <= (timeDelta_t)GPS_HOLD_IMU_ACC_MAX_AGE_US &&
+        gpsHoldImuAgeOK((uint32_t)currentTimeUs, acc.gpsHoldLastSampleUs, GPS_HOLD_IMU_ACC_MAX_AGE_US)) {
+        if (gpsHoldImuBuild(&gpsHoldSample, rMat, accAverage, acc.dev.acc_1G_rec,
+                attitude.values.yaw, (uint32_t)currentTimeUs, acc.gpsHoldLastSampleUs,
+                gpsHoldMagUs, gpsHoldMagAvailable, gpsHoldSequence + 1U)) {
+            ++gpsHoldSequence;
         }
     }
 #endif
@@ -555,9 +555,9 @@ void imuUpdateAttitude(timeUs_t currentTimeUs)
         imuCalculateEstimatedAttitude(currentTimeUs);
         IMU_UNLOCK;
     } else {
-#ifdef USE_IMU_SHADOW
+#ifdef USE_GPS_HOLD
         IMU_LOCK;
-        shadowSample.valid = false;
+        gpsHoldSample.valid = false;
         IMU_UNLOCK;
 #endif
         acc.accADC[X] = 0;
@@ -566,25 +566,25 @@ void imuUpdateAttitude(timeUs_t currentTimeUs)
         schedulerIgnoreTaskStateTime();
     }
 }
-#ifdef USE_IMU_SHADOW
-bool imuGetShadowSample(timeUs_t now, imuShadowSample_t *out)
+#ifdef USE_GPS_HOLD
+bool gpsHoldGetImuSample(timeUs_t now, gpsHoldImuSample_t *out)
 {
     if (!out) {
         return false;
     }
     IMU_LOCK;
     const bool ok = sensors(SENSOR_ACC) && accIsCalibrationComplete() &&
-        accHasBeenCalibrated() && imuShadowSampleFresh(&shadowSample, (uint32_t)now);
+        accHasBeenCalibrated() && gpsHoldImuSampleFresh(&gpsHoldSample, (uint32_t)now);
     if (ok) {
-        *out = shadowSample;
+        *out = gpsHoldSample;
         out->magCorrectionAvailable = out->magCorrectionAvailable &&
-            imuShadowAgeOK((uint32_t)now, out->magUs, IMU_SHADOW_MAG_MAX_AGE_US);
+            gpsHoldImuAgeOK((uint32_t)now, out->magUs, GPS_HOLD_IMU_MAG_MAX_AGE_US);
 #ifdef USE_MAG
         out->magCorrectionAvailable = out->magCorrectionAvailable && sensors(SENSOR_MAG) &&
-            mag.shadowHasSample && compassIsCalibrationComplete() && compassIsHealthy();
+            mag.gpsHoldHasSample && compassIsCalibrationComplete() && compassIsHealthy();
 #endif
     } else {
-        *out = (imuShadowSample_t){0};
+        *out = (gpsHoldImuSample_t){0};
     }
     IMU_UNLOCK;
     return ok;

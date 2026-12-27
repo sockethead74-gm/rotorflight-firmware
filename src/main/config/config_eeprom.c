@@ -34,8 +34,9 @@
 #include "pg/pg.h"
 #include "pg/pg_ids.h"
 #include "pg/position.h"
-#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
-#include "pg/poshold_shadow.h"
+#ifdef USE_GPS_HOLD
+#include "pg/gps_hold_migration.h"
+#include "rx/rx.h"
 #endif
 #include "config/config.h"
 
@@ -355,7 +356,7 @@ size_t getEEPROMStorageSize(void)
 // find config record for reg + classification (profile info) in EEPROM
 // return NULL when record is not found
 // this function assumes that EEPROM content is valid
-static const configRecord_t *findEEPROM(const pgRegistry_t *reg, configRecordFlags_e classification)
+static const configRecord_t *findEEPROM(pgn_t pgn, configRecordFlags_e classification)
 {
     const uint8_t *p = &__config_start;
     p += sizeof(configHeader_t);             // skip header
@@ -365,7 +366,7 @@ static const configRecord_t *findEEPROM(const pgRegistry_t *reg, configRecordFla
             || p + record->size >= &__config_end
             || record->size < sizeof(*record))
             break;
-        if (pgN(reg) == record->pgn
+        if (pgn == record->pgn
             && (record->flags & CR_CLASSIFICATION_MASK) == classification)
             return record;
         p += record->size;
@@ -382,26 +383,24 @@ bool loadEEPROM(void)
     bool success = true;
 
     PG_FOREACH(reg) {
-        const configRecord_t *rec = findEEPROM(reg, CR_CLASSICATION_SYSTEM);
+        const configRecord_t *rec = findEEPROM(pgN(reg), CR_CLASSICATION_SYSTEM);
         if (rec) {
             // config from EEPROM is available, use it to initialize PG. pgLoad will handle version mismatch
             const unsigned savedSize = rec->size - offsetof(configRecord_t, pg);
-            if (!pgLoad(reg, rec->pg, savedSize, rec->version)) {
-                success = false;
-            } else {
-                // Old records store slew speeds in hundredths of m/s. The new
-                // fields are appended, so all other saved settings are preserved.
-                if (pgN(reg) == PG_VERTICAL_HOLD && savedSize <= offsetof(verticalHoldConfig_t, move_speed_x10)) {
-                    verticalHoldConfig_t *v = verticalHoldConfigMutable();
-                    v->move_speed_x10 = (v->legacy_move_speed + 5U) / 10U;
-                }
-#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
-                if (pgN(reg) == PG_POSHOLD_SHADOW_CONFIG && savedSize <= offsetof(posholdShadowConfig_t, slew_max_speed_x10)) {
-                    posholdShadowConfig_t *h = posholdShadowConfigMutable();
-                    h->slew_max_speed_x10 = (h->legacy_slew_max_speed + 5U) / 10U;
-                }
-#endif
+#ifdef USE_GPS_HOLD
+            if (pgN(reg)==PG_GPS_HOLD && rec->version==1) {
+                pgReset(reg);
+                const configRecord_t *vertical=findEEPROM(PG_GPS_HOLD_V03_VERTICAL,CR_CLASSICATION_SYSTEM);
+                const bool migrated=gpsHoldMigrateV03(gpsHoldConfigMutable(),rec->pg,savedSize,
+                    vertical && vertical->version==0 ? vertical->pg : NULL,
+                    vertical && vertical->version==0 ? vertical->size - offsetof(configRecord_t,pg) : 0,
+                    MAX_AUX_CHANNEL_COUNT);
+                *reg->fnv_hash=0; // write new version at next save
+                if (!migrated) success=false;
+                continue;
             }
+#endif
+            if (!pgLoad(reg, rec->pg, savedSize, rec->version)) success=false;
         } else {
             pgReset(reg);
 

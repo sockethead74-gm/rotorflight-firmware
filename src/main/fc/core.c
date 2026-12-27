@@ -75,7 +75,6 @@
 #include "flight/pid.h"
 #include "flight/trainer.h"
 #include "flight/position.h"
-#include "flight/poshold_shadow_rf.h"
 #include "flight/rpm_filter.h"
 #include "flight/servos.h"
 #include "flight/governor.h"
@@ -207,9 +206,6 @@ static bool accNeedsCalibration(void)
             isModeActivationConditionPresent(BOXRESCUE) ||
             isModeActivationConditionPresent(BOXGPSRESCUE) ||
             isModeActivationConditionPresent(BOXCALIB)
-#ifdef POSHOLD_SHADOW_ENABLED
-            || isModeActivationConditionPresent(BOXPOSHOLDSHADOW)
-#endif
             ) {
             return true;
         }
@@ -709,9 +705,6 @@ void processRxModes(timeUs_t currentTimeUs)
         }
 
         if (IS_RC_MODE_ACTIVE(BOXANGLE)
-#ifdef POSHOLD_SHADOW_ENABLED
-            || posholdShouldForceAngle(currentTimeUs)
-#endif
             ) {
             ENABLE_FLIGHT_MODE(ANGLE_MODE);
             DISABLE_FLIGHT_MODE(HORIZON_MODE);

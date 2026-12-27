@@ -91,7 +91,7 @@
 #include "pg/pinio.h"
 #include "pg/piniobox.h"
 #include "pg/position.h"
-#include "pg/poshold_shadow.h"
+#include "pg/gps_hold.h"
 #include "pg/rx.h"
 #include "pg/rx_pwm.h"
 #include "pg/rx_spi.h"
@@ -806,7 +806,7 @@ const clivalue_t valueTable[] = {
 #ifdef USE_GPS
     { "blackbox_log_gps",           VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = FLIGHT_LOG_FIELD_SELECT_GPS, PG_BLACKBOX_CONFIG, offsetof(blackboxConfig_t, fields) },
 #endif
-#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
+#ifdef USE_GPS_HOLD
     { "blackbox_log_poshold",       VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = FLIGHT_LOG_FIELD_SELECT_POSHOLD, PG_BLACKBOX_CONFIG, offsetof(blackboxConfig_t, fields) },
 #endif
     { "blackbox_log_battery",       VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = FLIGHT_LOG_FIELD_SELECT_BATTERY, PG_BLACKBOX_CONFIG, offsetof(blackboxConfig_t, fields) },
@@ -1044,49 +1044,41 @@ const clivalue_t valueTable[] = {
     { "wiggle_enable_error",        VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = WIGGLE_ERROR, PG_ARMING_CONFIG, offsetof(armingConfig_t, wiggle_flags) },
     { "wiggle_enable_fatal",        VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = WIGGLE_FATAL, PG_ARMING_CONFIG, offsetof(armingConfig_t, wiggle_flags) },
 
-#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
-    { "horiz_hold_aux_channel", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, MAX_AUX_CHANNEL_COUNT }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, aux) },
-    { "horiz_hold_aux_min_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, aux_min_us) },
-    { "horiz_hold_aux_max_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, aux_max_us) },
-    { "horiz_hold_gps_delay_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 300 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, gps_delay_ms) },
-#ifdef USE_3D_HOLD
-    { "hold3d_baro_drift_tau_s", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 600 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_baro_drift_tau_s) },
-    { "hold3d_active", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_active) },
-    { "hold3d_upright_only", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_upright_only) },
-    { "hold3d_vertical_only", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_vertical_only) },
-    { "hold3d_hover_adapt", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_hover_adapt) },
-    { "hold3d_pos_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 1000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_pos_kp) },
-    { "hold3d_vel_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 1000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_vel_kp) },
-    { "hold3d_vel_ki", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_vel_ki) },
-    { "hold3d_vel_kd", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_vel_kd) },
-    { "hold3d_vel_z_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 1000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_vel_z_kp) },
-    { "hold3d_vel_z_ki", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_vel_z_ki) },
-    { "hold3d_vel_z_kd", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_vel_z_kd) },
-    { "hold3d_slew_accel", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 10000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_slew_accel) },
-    { "hold3d_braking_accel_max", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 10000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_braking_accel_max) },
-    { "hold3d_braking_accel_min", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 10000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_braking_accel_min) },
-    { "hold3d_braking_time_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 65535 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_braking_time_ms) },
-    { "hold3d_max_angular_rate", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 500 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_max_angular_rate) },
-    { "hold3d_max_angular_accel", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 5000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_max_angular_accel) },
-    { "hold3d_align_collective_start_deg", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 90 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_align_collective_start_deg) },
-    { "hold3d_align_collective_full_deg", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 89 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_align_collective_full_deg) },
-    { "hold3d_min_rpm", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 6000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_min_rpm) },
-    { "hold3d_brake_exit_speed", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_brake_exit_speed) },
-    { "hold3d_settle_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 3000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_settle_ms) },
-    { "hold3d_engage_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 3000 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_engage_ms) },
-    { "hold3d_hover_pitch", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, hold3d_hover_pitch) },
-#endif
-    { "horiz_hold_declination_deg", VAR_INT16 | MASTER_VALUE, .config.minmax = { -180, 180 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, declination_deg) },
-    { "horiz_hold_kp", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_p) },
-    { "horiz_hold_ki", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_i) },
-    { "horiz_hold_kd", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_d) },
-    { "horiz_hold_ka", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, position_a) },
-    { "horiz_hold_bench_enable", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, bench_enable) },
-    { "horiz_hold_max_tilt_deg", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 50 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, max_angle) },
-    { "horiz_hold_brake_tilt_deg", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 50 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, brake_max_angle) },
-    { "horiz_hold_brake_exit_mps_x100", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 100 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, brake_exit_speed) },
-    { "horiz_hold_move_mps_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 200 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, slew_max_speed_x10) },
-    { "horiz_hold_deadband_pct", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 25 }, PG_POSHOLD_SHADOW_CONFIG, offsetof(posholdShadowConfig_t, slew_deadband) },
+#ifdef USE_GPS_HOLD
+    { "gps_hold_active", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, active) },
+    { "gps_hold_upright_only", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, upright_only) },
+    { "gps_hold_vertical_only", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, vertical_only) },
+    { "gps_hold_aux_channel", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, MAX_AUX_CHANNEL_COUNT }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, aux_channel) },
+    { "gps_hold_aux_min_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, aux_min_us) },
+    { "gps_hold_aux_max_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, aux_max_us) },
+    { "gps_hold_min_rpm", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 6000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, min_rpm) },
+    { "gps_hold_sensor_delay_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 300 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, sensor_delay_ms) },
+    { "gps_hold_declination_deg", VAR_INT16 | MASTER_VALUE, .config.minmax = { -180, 180 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, declination_deg) },
+    { "gps_hold_baro_drift_tau_s", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 600 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, baro_drift_tau_s) },
+    { "gps_hold_pos_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 1000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, pos_kp) },
+    { "gps_hold_vel_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 1000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, vel_kp) },
+    { "gps_hold_vel_ki", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, vel_ki) },
+    { "gps_hold_vel_kd", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, vel_kd) },
+    { "gps_hold_vel_z_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 1000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, vel_z_kp) },
+    { "gps_hold_vel_z_ki", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, vel_z_ki) },
+    { "gps_hold_vel_z_kd", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, vel_z_kd) },
+    { "gps_hold_braking_accel_max", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, braking_accel_max) },
+    { "gps_hold_braking_accel_min", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, braking_accel_min) },
+    { "gps_hold_slew_accel", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, slew_accel) },
+    { "gps_hold_braking_time_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 65535 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, braking_time_ms) },
+    { "gps_hold_brake_exit_velocity_x_10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 20 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, brake_exit_velocity_x_10) },
+    { "gps_hold_settle_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 3000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, settle_ms) },
+    { "gps_hold_max_angular_rate", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 500 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, max_angular_rate) },
+    { "gps_hold_max_angular_accel", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 5000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, max_angular_accel) },
+    { "gps_hold_max_horz_slew_velocity", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 20 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, max_horz_slew_velocity) },
+    { "gps_hold_max_vert_slew_velocity", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 5 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, max_vert_slew_velocity) },
+    { "gps_hold_min_vert_slew_velocity_x_10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 50 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, min_vert_slew_velocity_x_10) },
+    { "gps_hold_hover_pitch_x_10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 200 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, hover_pitch_x_10) },
+    { "gps_hold_align_collective_start_deg", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 90 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, align_collective_start_deg) },
+    { "gps_hold_align_collective_full_deg", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 89 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, align_collective_full_deg) },
+    { "gps_hold_engage_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 3000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, engage_ms) },
+    { "gps_hold_collective_deadband_x_10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 50 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, collective_deadband_x_10) },
+    { "gps_hold_cyclic_deadband_pct", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 25 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, cyclic_deadband_pct) },
 #endif
 
 // PG_GPS_CONFIG
@@ -1790,25 +1782,6 @@ const clivalue_t valueTable[] = {
     { "model_param3_value",   VAR_INT16  | MASTER_VALUE, .config.minmax = { INT16_MIN, INT16_MAX }, PG_PILOT_CONFIG, offsetof(pilotConfig_t, modelParam3Value) },
     { "model_set_name",       VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = MODEL_SET_NAME, PG_PILOT_CONFIG, offsetof(pilotConfig_t, modelFlags) },
     { "model_tell_capacity",  VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = MODEL_TELL_CAPACITY, PG_PILOT_CONFIG, offsetof(pilotConfig_t, modelFlags) },
-
-// Experimental vertical shadow (no actuator authority)
-    { "vert_hold_aux_min_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, aux_min_us) },
-    { "vert_hold_aux_max_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, aux_max_us) },
-    { "vert_hold_max_tilt_deg", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 75 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, max_tilt_deg) },
-    { "vert_hold_hover_deg_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 300 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, hover_pitch) },
-    { "vert_hold_engage_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 2000 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, engage_ms) },
-    { "vert_hold_min_rpm", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 10000 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, min_rpm) },
-    { "vert_hold_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, kp) },
-    { "vert_hold_ki", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, ki) },
-    { "vert_hold_kd", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 1000 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, kd) },
-    { "vert_hold_altitude_kp", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 500 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, altitude_kp) },
-    { "vert_hold_correction_mps_x100", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 500 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, max_v) },
-    { "vert_hold_aux_channel", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, MAX_AUX_CHANNEL_COUNT }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, aux) },
-    { "vert_hold_min_coll_deg_x10", VAR_INT16 | MASTER_VALUE, .config.minmax = { -300, 0 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, min_pitch) },
-    { "vert_hold_deadband_deg_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 50 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, deadband) },
-    { "vert_hold_min_move_mps_x10", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 50 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, min_move_speed) },
-    { "vert_hold_move_mps_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 50 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, move_speed_x10) },
-    { "vert_hold_tilt_comp_pct", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_VERTICAL_HOLD, offsetof(verticalHoldConfig_t, tilt_comp) },
 
 // PG_POSITION
     { "position_alt_source",       VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_POSITION_ALT_SOURCE }, PG_POSITION, offsetof(positionConfig_t, alt_source) },

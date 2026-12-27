@@ -47,8 +47,8 @@ int getHeadSpeed(void);
 int getTailSpeed(void);
 
 float getHeadSpeedf(void);
-#ifdef USE_3D_HOLD
-bool hold3dRpmHealthy(timeUs_t now,float minimum);
+#ifdef USE_GPS_HOLD
+bool gpsHoldRpmHealthy(timeUs_t now,float minimum);
 #endif
 float getTailSpeedf(void);
 

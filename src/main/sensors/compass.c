@@ -287,8 +287,8 @@ bool compassIsHealthy(void)
 
 void compassStartCalibration(void)
 {
-#ifdef USE_IMU_SHADOW
-    mag.shadowHasSample = false;
+#ifdef USE_GPS_HOLD
+    mag.gpsHoldHasSample = false;
 #endif
     tCal = micros();
     flightDynamicsTrims_t *magZero = &compassConfigMutable()->magZero;
@@ -312,10 +312,10 @@ uint32_t compassUpdate(timeUs_t currentTimeUs)
         return 1000; // Wait 1ms between states
     }
 
-#ifdef USE_IMU_SHADOW
-    // Only a completed read outside calibration can support shadow heading.
-    mag.shadowHasSample = compassIsCalibrationComplete();
-    mag.shadowLastSampleUs = (uint32_t)currentTimeUs;
+#ifdef USE_GPS_HOLD
+    // Only a completed read outside calibration can support GPS Hold heading.
+    mag.gpsHoldHasSample = compassIsCalibrationComplete();
+    mag.gpsHoldLastSampleUs = (uint32_t)currentTimeUs;
 #endif
     for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
         mag.magADC[axis] = magADCRaw[axis];

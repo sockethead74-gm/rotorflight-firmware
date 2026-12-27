@@ -91,12 +91,9 @@ COMMON_SRC = \
             fc/rc_modes.c \
             fc/rc_rates.c \
             flight/position.c \
-        flight/poshold_fusion.c \
-        flight/poshold_shadow_controller.c \
-        flight/poshold_shadow_filter.c \
-        flight/poshold_shadow_rf.c \
-        flight/position_estimator.c \
-        flight/position_controller.c \
+        flight/gps_hold_kalman.c \
+        flight/gps_hold_estimator.c \
+        flight/gps_hold_controller.c \
             flight/failsafe.c \
             flight/gps_rescue.c \
             flight/dyn_notch_filter.c \

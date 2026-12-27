@@ -285,9 +285,9 @@ static float getSensorRPMf(uint8_t motor)
     return motorRpmFactor[motor] * erpm / motorRpmDiv[motor];
 }
 
-#ifdef USE_3D_HOLD
+#ifdef USE_GPS_HOLD
 static timeUs_t lastRpmUpdate;
-bool hold3dRpmHealthy(timeUs_t now,float minimum) {
+bool gpsHoldRpmHealthy(timeUs_t now,float minimum) {
     if(!motorCount || !isMotorRpmSourceActive(0) || !lastRpmUpdate || (uint32_t)(now-lastRpmUpdate)>30000U ||
        !(headSpeed>=minimum) || !(motorRpmRaw[0]*mainGearRatio>=minimum)) return false;
 #ifdef USE_DSHOT_TELEMETRY
@@ -330,7 +330,7 @@ void motorUpdate(timeUs_t currentTimeUs)
     }
 
     headSpeed = motorRpm[0] * mainGearRatio;
-#ifdef USE_3D_HOLD
+#ifdef USE_GPS_HOLD
     lastRpmUpdate=currentTimeUs;
 #endif
     tailSpeed = motorRpm[(motorCount > 1) ? 1 : 0] * tailGearRatio;

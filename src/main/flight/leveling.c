@@ -43,7 +43,6 @@
 #include "fc/runtime_config.h"
 
 #include "flight/imu.h"
-#include "flight/poshold_shadow_rf.h"
 #include "drivers/time.h"
 #include "flight/gps_rescue.h"
 
@@ -116,23 +115,6 @@ static inline float getLevelModeDeflection(uint8_t axis)
     return deflection;
 }
 
-#ifdef POSHOLD_SHADOW_ENABLED
-bool levelingGetShadowPilotTarget(int axis, float *targetDeg)
-{
-    if (!targetDeg || (axis != FD_ROLL && axis != FD_PITCH)) {
-        return false;
-    }
-    const rollAndPitchTrims_t *trim = &accelerometerConfig()->accelerometerTrims;
-    // Match calcLevelErrorAngle's pilot-only demand, including level expo,
-    // configured angle limit and trim. No GPS-rescue term; caller gates it.
-    const float angle = constrainf(level.AngleLimit * getLevelModeDeflection(axis),
-        -level.AngleLimit, level.AngleLimit) + trim->raw[axis] * 0.1f;
-    if (!imuShadowFinite(angle)) return false;
-    *targetDeg = angle;
-    return true;
-}
-#endif
-
 static float calcLevelErrorAngle(int axis, bool angleMode)
 {
     const rollAndPitchTrims_t *angleTrim = &accelerometerConfig()->accelerometerTrims;
@@ -141,16 +123,7 @@ static float calcLevelErrorAngle(int axis, bool angleMode)
 #ifdef USE_GPS_RESCUE
     angle += gpsRescueAngle[axis] / 100.0f; // ANGLE IS IN CENTIDEGREES
 #endif
-#ifdef POSHOLD_SHADOW_ENABLED
-    float benchRoll, benchPitch;
-    if (angleMode && posholdGetControlAngles(micros(), &benchRoll, &benchPitch)) {
-        // Replace (not add to) the pilot angle, exactly as BF's pidLevel.
-        // In this adapter the command is trim-relative, like the pilot demand.
-        angle = axis == FD_ROLL ? benchRoll : benchPitch;
-    }
-#else
     (void)angleMode;
-#endif
     angle = constrainf(angle, -level.AngleLimit, level.AngleLimit);
 
     float currentAngle = ((attitude.raw[axis] - angleTrim->raw[axis]) / 10.0f);

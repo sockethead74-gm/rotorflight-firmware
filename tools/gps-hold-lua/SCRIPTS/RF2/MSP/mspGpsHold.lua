@@ -1,0 +1,103 @@
+-- GPL-3.0-or-later. GPS Hold v0.4 atomic configuration; raw CLI integers.
+local native={cmd=0x4F0A,fields={
+    {key="gps_hold_active",kind="U8",min=0,max=1,default=0,title="Flight authority (0/1)",scale=1,unit="",section="Mode & Activation"},
+    {key="gps_hold_upright_only",kind="U8",min=0,max=1,default=1,title="Upright only (0/1)",scale=1,unit="",section="Mode & Activation"},
+    {key="gps_hold_vertical_only",kind="U8",min=0,max=1,default=0,title="Vertical only (0/1)",scale=1,unit="",section="Mode & Activation"},
+    {key="gps_hold_aux_channel",kind="U8",min=0,max=13,default=0,title="AUX channel",scale=1,unit="",section="Mode & Activation"},
+    {key="gps_hold_aux_min_us",kind="U16",min=900,max=2100,default=1700,title="AUX min",scale=1,unit=" us",section="Mode & Activation"},
+    {key="gps_hold_aux_max_us",kind="U16",min=900,max=2100,default=2100,title="AUX max",scale=1,unit=" us",section="Mode & Activation"},
+    {key="gps_hold_min_rpm",kind="U16",min=1,max=6000,default=1000,title="Min headspeed",scale=1,unit=" RPM",section="Mode & Activation"},
+    {key="gps_hold_sensor_delay_ms",kind="U16",min=0,max=300,default=200,title="Sensor delay",scale=1,unit=" ms",section="Sensor Fusion"},
+    {key="gps_hold_declination_deg",kind="S16",min=-180,max=180,default=0,title="Declination",scale=1,unit=" deg",section="Sensor Fusion"},
+    {key="gps_hold_baro_drift_tau_s",kind="U16",min=0,max=600,default=0,title="GPS altitude tau (0=off)",scale=1,unit=" s",section="Sensor Fusion"},
+    {key="gps_hold_pos_kp",kind="U16",min=1,max=1000,default=100,title="Position Kp",scale=100,unit="",section="Position & Velocity Gains"},
+    {key="gps_hold_vel_kp",kind="U16",min=1,max=1000,default=200,title="Horizontal Kp",scale=100,unit="",section="Position & Velocity Gains"},
+    {key="gps_hold_vel_ki",kind="U16",min=0,max=1000,default=10,title="Horizontal Ki",scale=100,unit="",section="Position & Velocity Gains"},
+    {key="gps_hold_vel_kd",kind="U16",min=0,max=1000,default=26,title="Horizontal Kd",scale=100,unit="",section="Position & Velocity Gains"},
+    {key="gps_hold_vel_z_kp",kind="U16",min=1,max=1000,default=588,title="Vertical Kp",scale=100,unit="",section="Position & Velocity Gains"},
+    {key="gps_hold_vel_z_ki",kind="U16",min=0,max=1000,default=196,title="Vertical Ki",scale=100,unit="",section="Position & Velocity Gains"},
+    {key="gps_hold_vel_z_kd",kind="U16",min=0,max=1000,default=0,title="Vertical Kd",scale=100,unit="",section="Position & Velocity Gains"},
+    {key="gps_hold_braking_accel_max",kind="U16",min=1,max=100,default=10,title="Max braking accel",scale=1,unit=" m/s^2",section="Motion Limits"},
+    {key="gps_hold_braking_accel_min",kind="U16",min=0,max=100,default=2,title="Min braking accel",scale=1,unit=" m/s^2",section="Motion Limits"},
+    {key="gps_hold_slew_accel",kind="U16",min=1,max=100,default=3,title="Slew accel",scale=1,unit=" m/s^2",section="Motion Limits"},
+    {key="gps_hold_braking_time_ms",kind="U16",min=1,max=65535,default=1000,title="Braking T",scale=1,unit=" ms",section="Motion Limits"},
+    {key="gps_hold_brake_exit_velocity_x_10",kind="U16",min=1,max=20,default=6,title="Brake exit velocity",scale=10,unit=" m/s",section="Motion Limits"},
+    {key="gps_hold_settle_ms",kind="U16",min=5,max=3000,default=300,title="Settle time",scale=1,unit=" ms",section="Motion Limits"},
+    {key="gps_hold_max_angular_rate",kind="U16",min=1,max=500,default=300,title="Max angular rate",scale=1,unit=" deg/s",section="Motion Limits"},
+    {key="gps_hold_max_angular_accel",kind="U16",min=1,max=5000,default=1500,title="Max angular accel",scale=1,unit=" deg/s^2",section="Motion Limits"},
+    {key="gps_hold_max_horz_slew_velocity",kind="U16",min=1,max=20,default=7,title="Max horz slew velocity",scale=1,unit=" m/s",section="Motion Limits"},
+    {key="gps_hold_max_vert_slew_velocity",kind="U16",min=0,max=5,default=5,title="Max vert slew velocity",scale=1,unit=" m/s",section="Motion Limits"},
+    {key="gps_hold_min_vert_slew_velocity_x_10",kind="U16",min=0,max=50,default=3,title="Min vert slew velocity",scale=10,unit=" m/s",section="Motion Limits"},
+    {key="gps_hold_hover_pitch_x_10",kind="U16",min=1,max=200,default=50,title="Hover collective",scale=10,unit=" deg",section="Collective & Recovery"},
+    {key="gps_hold_align_collective_start_deg",kind="U16",min=1,max=90,default=45,title="Collective start",scale=1,unit=" deg",section="Collective & Recovery"},
+    {key="gps_hold_align_collective_full_deg",kind="U16",min=0,max=89,default=15,title="Collective full",scale=1,unit=" deg",section="Collective & Recovery"},
+    {key="gps_hold_engage_ms",kind="U16",min=0,max=3000,default=200,title="Engage blend",scale=1,unit=" ms",section="Collective & Recovery"},
+    {key="gps_hold_collective_deadband_x_10",kind="U16",min=1,max=50,default=30,title="Collective deadband",scale=10,unit=" deg",section="Collective & Recovery"},
+    {key="gps_hold_cyclic_deadband_pct",kind="U16",min=0,max=25,default=2,title="Cyclic deadband",scale=1,unit=" %",section="Collective & Recovery"},
+    {key="dshot_throttle_deadband",kind="U8",min=0,max=200,default=0,title="DShot deadband",scale=10,unit=" %",section="Throttle Settings"},
+    {key="arming_throttle_threshold",kind="U8",min=0,max=100,default=0,title="Arming threshold",scale=10,unit=" %",section="Throttle Settings"},
+}}
+local groups={native}
+local function encode(g,values)
+    local bytes={71,72,4}
+    local v={}
+    for i,f in ipairs(g.fields) do
+        local x=values[i]
+        if type(x)~="number" or x~=math.floor(x) or x<f.min or x>f.max then return nil end
+        v[f.key]=x
+        if x<0 then x=x+65536 end
+        bytes[#bytes+1]=x%256
+        if f.kind~="U8" then bytes[#bytes+1]=math.floor(x/256) end
+    end
+    if v.gps_hold_aux_min_us>=v.gps_hold_aux_max_us
+       or v.gps_hold_align_collective_full_deg>=v.gps_hold_align_collective_start_deg
+       or v.gps_hold_braking_accel_min>v.gps_hold_braking_accel_max
+       or (v.gps_hold_max_vert_slew_velocity>0 and v.gps_hold_min_vert_slew_velocity_x_10>10*v.gps_hold_max_vert_slew_velocity) then return nil end
+    return bytes
+end
+local function decode(g,bytes)
+    if type(bytes)~="table" or #bytes~=69 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=4 then return nil end
+    local v,p={},4
+    for i,f in ipairs(g.fields) do
+        local x=bytes[p];p=p+1
+        if f.kind~="U8" then
+            x=x+256*bytes[p];p=p+1
+            if f.kind=="S16" and x>=32768 then x=x-65536 end
+        end
+        v[i]=x
+    end
+    if not encode(g,v) then return nil end
+    return v
+end
+local function request(command,payload,sim,ok,fail)
+    rf2.mspQueue:add({command=command,payload=payload,simulatorResponse=sim,
+        maxRetries=3,processReply=function(_,buf) ok(buf) end,
+        errorHandler=function() fail() end})
+end
+local simulated
+local function defaults(g)
+    local values={}
+    for i,f in ipairs(g.fields) do values[i]=f.default end
+    return values
+end
+local function read(g,ok,fail)
+    request(g.cmd,{},encode(g,simulated or defaults(g)),function(buf)
+        local values=decode(g,buf)
+        if values then ok(values) else fail() end
+    end,fail)
+end
+local function disarmed(ok,fail)
+    request(101,{}, {0,0,0,0,0,0,0,0,0,0},function(buf)
+        if #buf>=10 and buf[7]%2==0 then ok() else fail() end
+    end,fail)
+end
+local function commit(values,ok,fail)
+    local payload=encode(native,values[1])
+    if not payload or #payload~=69 then fail();return end
+    request(0x4F0B,payload,{},function()
+        if rf2.runningInSimulator then simulated=values[1] end
+        ok()
+    end,fail)
+end
+return {groups=groups,encode=encode,decode=decode,defaults=defaults,
+        read=read,disarmed=disarmed,commit=commit}

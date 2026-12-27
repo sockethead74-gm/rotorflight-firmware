@@ -57,10 +57,9 @@
 #include "flight/motors.h"
 #include "flight/servos.h"
 #include "flight/position.h"
-#include "flight/poshold_shadow_rf.h"
 #include "pg/position.h"
-#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
-#include "pg/poshold_shadow.h"
+#ifdef USE_GPS_HOLD
+#include "pg/gps_hold.h"
 #endif
 
 #include "io/beeper.h"
@@ -176,10 +175,6 @@ static void activateConfig(void)
 #endif
 
     initActiveBoxIds();
-    verticalHoldRefreshConfig();
-#ifdef POSHOLD_SHADOW_ENABLED
-    posholdShadowRefreshConfig();
-#endif
 }
 
 static void adjustFilterLimit(uint16_t *parm, uint16_t maxValue, uint16_t resetValue)
@@ -203,15 +198,10 @@ static void validateAndFixRatesSettings(void)
 
 static void validateAndFixPositionConfig(void)
 {
-    verticalHoldConfig_t *v = verticalHoldConfigMutable();
-    if (v->min_move_speed > 50) v->min_move_speed = 50;
-    if (v->move_speed_x10 && v->min_move_speed > v->move_speed_x10) {
-        v->min_move_speed = v->move_speed_x10;
-    }
-    v->legacy_move_speed = v->move_speed_x10 * 10U;
-#if defined(USE_POSHOLD_SHADOW) && defined(USE_IMU_SHADOW) && defined(USE_ACC) && defined(USE_MAG) && defined(USE_GPS)
-    posholdShadowConfig_t *h = posholdShadowConfigMutable();
-    h->legacy_slew_max_speed = h->slew_max_speed_x10 * 10U;
+#ifdef USE_GPS_HOLD
+    gpsHoldConfig_t *c=gpsHoldConfigMutable();
+    if (c->max_vert_slew_velocity && c->min_vert_slew_velocity_x_10>10U*c->max_vert_slew_velocity)
+        c->min_vert_slew_velocity_x_10=10U*c->max_vert_slew_velocity;
 #endif
 }
 

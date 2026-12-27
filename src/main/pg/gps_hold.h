@@ -1,0 +1,143 @@
+// GPL-3.0-or-later. GPS Hold v0.4 settings; integer CLI storage, SI controller internals.
+#pragma once
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+#ifndef GPS_HOLD_CONFIG_HOST_TEST
+#include "pg/pg.h"
+#endif
+typedef struct {
+    uint8_t active;
+    uint8_t upright_only;
+    uint8_t vertical_only;
+    uint8_t aux_channel;
+    uint16_t aux_min_us;
+    uint16_t aux_max_us;
+    uint16_t min_rpm;
+    uint16_t sensor_delay_ms;
+    int16_t declination_deg;
+    uint16_t baro_drift_tau_s;
+    uint16_t pos_kp;
+    uint16_t vel_kp;
+    uint16_t vel_ki;
+    uint16_t vel_kd;
+    uint16_t vel_z_kp;
+    uint16_t vel_z_ki;
+    uint16_t vel_z_kd;
+    uint16_t braking_accel_max;
+    uint16_t braking_accel_min;
+    uint16_t slew_accel;
+    uint16_t braking_time_ms;
+    uint16_t brake_exit_velocity_x_10;
+    uint16_t settle_ms;
+    uint16_t max_angular_rate;
+    uint16_t max_angular_accel;
+    uint16_t max_horz_slew_velocity;
+    uint16_t max_vert_slew_velocity;
+    uint16_t min_vert_slew_velocity_x_10;
+    uint16_t hover_pitch_x_10;
+    uint16_t align_collective_start_deg;
+    uint16_t align_collective_full_deg;
+    uint16_t engage_ms;
+    uint16_t collective_deadband_x_10;
+    uint16_t cyclic_deadband_pct;
+} gpsHoldConfig_t;
+#ifndef GPS_HOLD_CONFIG_HOST_TEST
+PG_DECLARE(gpsHoldConfig_t, gpsHoldConfig);
+#endif
+
+static inline bool gpsHoldConfigValid(const gpsHoldConfig_t *c, unsigned maxAux) {
+    return c->active<=1 &&
+        c->upright_only<=1 &&
+        c->vertical_only<=1 &&
+        c->aux_channel<=maxAux &&
+        c->aux_min_us>=900 &&
+        c->aux_min_us<=2100 &&
+        c->aux_max_us>=900 &&
+        c->aux_max_us<=2100 &&
+        c->min_rpm>=1 &&
+        c->min_rpm<=6000 &&
+        c->sensor_delay_ms<=300 &&
+        c->declination_deg>=-180 &&
+        c->declination_deg<=180 &&
+        c->baro_drift_tau_s<=600 &&
+        c->pos_kp>=1 &&
+        c->pos_kp<=1000 &&
+        c->vel_kp>=1 &&
+        c->vel_kp<=1000 &&
+        c->vel_ki<=1000 &&
+        c->vel_kd<=1000 &&
+        c->vel_z_kp>=1 &&
+        c->vel_z_kp<=1000 &&
+        c->vel_z_ki<=1000 &&
+        c->vel_z_kd<=1000 &&
+        c->braking_accel_max>=1 &&
+        c->braking_accel_max<=100 &&
+        c->braking_accel_min<=100 &&
+        c->slew_accel>=1 &&
+        c->slew_accel<=100 &&
+        c->braking_time_ms>=1 &&
+        c->brake_exit_velocity_x_10>=1 &&
+        c->brake_exit_velocity_x_10<=20 &&
+        c->settle_ms>=5 &&
+        c->settle_ms<=3000 &&
+        c->max_angular_rate>=1 &&
+        c->max_angular_rate<=500 &&
+        c->max_angular_accel>=1 &&
+        c->max_angular_accel<=5000 &&
+        c->max_horz_slew_velocity>=1 &&
+        c->max_horz_slew_velocity<=20 &&
+        c->max_vert_slew_velocity<=5 &&
+        c->min_vert_slew_velocity_x_10<=50 &&
+        c->hover_pitch_x_10>=1 &&
+        c->hover_pitch_x_10<=200 &&
+        c->align_collective_start_deg>=1 &&
+        c->align_collective_start_deg<=90 &&
+        c->align_collective_full_deg<=89 &&
+        c->engage_ms<=3000 &&
+        c->collective_deadband_x_10>=1 &&
+        c->collective_deadband_x_10<=50 &&
+        c->cyclic_deadband_pct<=25 &&
+        c->aux_min_us<c->aux_max_us &&
+        c->braking_accel_min<=c->braking_accel_max &&
+        c->align_collective_full_deg<c->align_collective_start_deg &&
+        (!c->max_vert_slew_velocity || c->min_vert_slew_velocity_x_10<=10U*c->max_vert_slew_velocity);
+}
+static inline gpsHoldConfig_t gpsHoldDefaults(void) {
+    return (gpsHoldConfig_t){
+        .active=0,
+        .upright_only=1,
+        .vertical_only=0,
+        .aux_channel=0,
+        .aux_min_us=1700,
+        .aux_max_us=2100,
+        .min_rpm=1000,
+        .sensor_delay_ms=200,
+        .declination_deg=0,
+        .baro_drift_tau_s=0,
+        .pos_kp=100,
+        .vel_kp=200,
+        .vel_ki=10,
+        .vel_kd=26,
+        .vel_z_kp=588,
+        .vel_z_ki=196,
+        .vel_z_kd=0,
+        .braking_accel_max=10,
+        .braking_accel_min=2,
+        .slew_accel=3,
+        .braking_time_ms=1000,
+        .brake_exit_velocity_x_10=6,
+        .settle_ms=300,
+        .max_angular_rate=300,
+        .max_angular_accel=1500,
+        .max_horz_slew_velocity=7,
+        .max_vert_slew_velocity=5,
+        .min_vert_slew_velocity_x_10=3,
+        .hover_pitch_x_10=50,
+        .align_collective_start_deg=45,
+        .align_collective_full_deg=15,
+        .engage_ms=200,
+        .collective_deadband_x_10=30,
+        .cyclic_deadband_pct=2,
+    };
+}

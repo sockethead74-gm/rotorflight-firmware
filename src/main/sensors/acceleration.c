@@ -71,8 +71,8 @@ void accUpdate(timeUs_t currentTimeUs, rollAndPitchTrims_t *rollAndPitchTrims)
         alignSensorViaRotation(acc.accADC, acc.dev.accAlign);
     }
 
-#ifdef USE_IMU_SHADOW
-    const bool shadowCalibrated = accIsCalibrationComplete() && accHasBeenCalibrated();
+#ifdef USE_GPS_HOLD
+    const bool gpsHoldCalibrated = accIsCalibrationComplete() && accHasBeenCalibrated();
 #endif
     if (!accIsCalibrationComplete()) {
         performAcclerationCalibration(rollAndPitchTrims);
@@ -81,11 +81,11 @@ void accUpdate(timeUs_t currentTimeUs, rollAndPitchTrims_t *rollAndPitchTrims)
     applyAccelerationTrims(accelerationRuntime.accelerationTrims);
     acc.sampleTimeUs = currentTimeUs;
 
-#ifdef USE_IMU_SHADOW
+#ifdef USE_GPS_HOLD
     // A whole accumulation window must have been acquired outside calibration.
-    acc.shadowLastSampleUs = (uint32_t)currentTimeUs;
-    acc.shadowWindowCalibrated = shadowCalibrated &&
-        (accelerationRuntime.accumulatedMeasurementCount == 0 || acc.shadowWindowCalibrated);
+    acc.gpsHoldLastSampleUs = (uint32_t)currentTimeUs;
+    acc.gpsHoldWindowCalibrated = gpsHoldCalibrated &&
+        (accelerationRuntime.accumulatedMeasurementCount == 0 || acc.gpsHoldWindowCalibrated);
 #endif
     ++accelerationRuntime.accumulatedMeasurementCount;
     for (int axis = 0; axis < XYZ_AXIS_COUNT; axis++) {
