@@ -69,7 +69,7 @@ extern bool useDshotTelemetry;
 typedef struct dshotTelemetryMotorState_s {
     uint16_t telemetryValue;
     bool telemetryActive;
-#ifdef USE_3D_HOLD
+#ifdef USE_GPS_HOLD
     timeUs_t lastValidUs;
 #endif
 } dshotTelemetryMotorState_t;

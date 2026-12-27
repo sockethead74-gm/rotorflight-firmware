@@ -540,7 +540,7 @@ static bool bbUpdateStart(void)
             if (value != BB_INVALID) {
                 dshotTelemetryState.motorState[motorIndex].telemetryValue = value;
                 dshotTelemetryState.motorState[motorIndex].telemetryActive = true;
-#ifdef USE_3D_HOLD
+#ifdef USE_GPS_HOLD
                 dshotTelemetryState.motorState[motorIndex].lastValidUs = micros();
 #endif
                 if (motorIndex < 4) {
