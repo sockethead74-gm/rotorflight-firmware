@@ -23,15 +23,15 @@ jobs:
       - name: Install ARM tools
         run: make arm_sdk_install
       - name: Compile Nexus-X firmware
-        run: make STM32F7X2 OPTIONS="USE_NEXUS_LEAN USE_GPS_HOLD" FC_VER_SUFFIX="gps_hold.5" FLASH_CONFIG_ERASE=no
+        run: make STM32F7X2 OPTIONS="USE_NEXUS_LEAN USE_GPS_HOLD" FC_VER_SUFFIX="gps-hold.5" FLASH_CONFIG_ERASE=no
       - name: Embed and validate Nexus-X
         run: |
           python3 -m pip install intelhex==2.3.0
-          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-gps_hold.5 NEXUS_X
+          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-gps-hold.5 NEXUS_X
       - uses: actions/upload-artifact@v4
         with:
           name: rotorflight-gps-hold.5-nexus-x
-          path: obj/rotorflight_4.6.0-gps_hold.5_NEXUS_X.hex
+          path: obj/rotorflight_4.6.0-gps-hold.5_NEXUS_X.hex
           if-no-files-found: error
       - name: Package matching RF2 Lua overlay
         run: |
