@@ -1,4 +1,4 @@
-// GPL-3.0-or-later. GPS Hold v0.4. No motor or governor commands.
+// GPL-3.0-or-later. GPS Hold v0.5. No motor or governor commands.
 #include "platform.h"
 #if defined(USE_GPS_HOLD) || defined(GPS_HOLD_CONTROLLER_HOST_TEST)
 #include "flight/gps_hold_controller.h"
@@ -25,12 +25,12 @@ static bool limitXY(float v[3],float max) {
 }
 void h3cReset(h3cState_t *s) { memset(s,0,sizeof(*s)); }
 static bool configOK(const h3cConfig_t *c) {
-    const float values[]={c->kpPos,c->kp,c->ki,c->kd,c->kpZ,c->kiZ,c->kdZ,c->brakingAccel,c->brakingMin,c->brakingTime,c->slewAccel,c->rate,c->angularAccel,
+    const float values[]={c->kpPos,c->kp,c->ki,c->kd,c->kpZ,c->kiZ,c->kdZ,c->brakingAccel,c->brakingMin,c->brakingTime,c->slewAccel,c->jerk,c->rate,c->angularAccel,
         c->alignStart,c->alignFull,c->exitSpeed,c->settle,c->blend,c->hoverPitch,
         c->pitchMin,c->pitchMax,c->maxXY,c->maxZ,c->minZ,c->deadbandXY,c->deadbandZ};
     for(unsigned j=0;j<sizeof(values)/sizeof(values[0]);j++) if(!gpsHoldImuFinite(values[j])) return false;
     return c->kpPos>0&&c->kp>0&&c->ki>=0&&c->kd>=0&&c->kpZ>0&&c->kiZ>=0&&c->kdZ>=0&&c->brakingAccel>0&&c->slewAccel>0&&
-        c->brakingMin>=0 && c->brakingMin<=c->brakingAccel && c->brakingTime>0 && c->brakingAccel<=100.0f&&c->slewAccel<=100.0f&&c->rate>0&&c->angularAccel>0&&c->alignStart<=90&&
+        c->jerk>0 && c->brakingMin>=0 && c->brakingMin<=c->brakingAccel && c->brakingTime>0 && c->brakingAccel<=100.0f&&c->slewAccel<=100.0f&&c->rate>0&&c->angularAccel>0&&c->alignStart<=90&&
         c->alignFull>=0&&c->alignFull<c->alignStart&&c->exitSpeed>0&&c->settle>0&&c->blend>=0&&
         c->hoverPitch>0&&c->pitchMin<0&&c->pitchMax>0&&c->pitchMin<=-c->hoverPitch&&
         c->pitchMax>=c->hoverPitch&&c->maxXY>=0&&c->maxZ>=0&&c->minZ>=0&&c->minZ<=c->maxZ&&
@@ -92,6 +92,71 @@ static void makePilotVelocity(const h3cState_t *s,const h3cConfig_t *c,const h3c
         v[2]=copysignf(c->minZ+(c->maxZ-c->minZ)*f,offset);
     }
 }
+// Shared reference planner: position-held groups produce velocity goals,
+// velocity-commanded groups produce direct velocity goals. Initial capture
+// remains one XYZ event; after capture each group can slew and recapture.
+enum { H3C_XY_GROUP=1, H3C_Z_GROUP=2 };
+static void referenceGoal(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,
+                          const float pilotV[3],float goal[3]) {
+    const bool xy= !c->verticalOnly && hypotf(pilotV[0],pilotV[1])>1e-5f;
+    const bool z= fabsf(pilotV[2])>1e-5f;
+    if(s->mode==H3C_ALIGN) return;
+    if(!s->established) {
+        if(xy||z) {s->mode=H3C_SLEW;s->settled=0;memcpy(goal,pilotV,3*sizeof(float));}
+        else if(s->mode==H3C_SLEW) {s->mode=H3C_BRAKE;s->settled=0;}
+        return;
+    }
+    for(unsigned group=0;group<2;group++) {
+        if(group==0 && c->verticalOnly) continue;
+        const unsigned first=group?2:0, end=group?3:2;
+        const uint8_t bit=(uint8_t)(1U<<group);
+        const bool commanded=group?z:xy;
+        if(commanded) {
+            s->slewPending|=bit;s->slewSettled[group]=0;
+            for(unsigned j=first;j<end;j++) goal[j]=pilotV[j];
+        } else {
+            if(s->slewPending&bit) {
+                const float speed=group?fabsf(i->v[2]):hypotf(i->v[0],i->v[1]);
+                const float refSpeed=group?fabsf(s->vref[2]):hypotf(s->vref[0],s->vref[1]);
+                if(speed<c->exitSpeed && refSpeed<c->exitSpeed && s->alignment<=c->alignFull)
+                    s->slewSettled[group]+=i->dt;
+                else s->slewSettled[group]=0;
+                if(s->slewSettled[group]>=c->settle) {
+                    for(unsigned j=first;j<end;j++) s->target[j]=i->p[j];
+                    s->slewPending&=(uint8_t)~bit;s->slewSettled[group]=0;
+                }
+            }
+            if(!(s->slewPending&bit))
+                for(unsigned j=first;j<end;j++) goal[j]=c->kpPos*(s->target[j]-i->p[j]);
+        }
+    }
+    limitXY(goal,c->maxXY); goal[2]=clamp(goal[2],-c->maxZ,c->maxZ);
+    s->mode=(xy||z)?H3C_SLEW:s->slewPending?H3C_BRAKE:H3C_HOLD;
+}
+// Common velocity/acceleration trajectory. The acceleration envelope is a
+// target: if it falls abruptly, jerk continuity takes precedence while the
+// reference converges to it. Integrate acceleration with a trapezoidal step.
+static void referenceStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,
+                          const float goal[3]) {
+    const float dt=i->dt, jerk=c->jerk;
+    float dv[3],desired[3]={0},da[3];
+    for(unsigned j=0;j<3;j++) dv[j]=goal[j]-s->vref[j];
+    const float distance=norm(dv);
+    const float aLimit=(s->established||s->mode==H3C_SLEW)?c->slewAccel:brakeLimit(c,i);
+    s->accelLimit=aLimit;
+    if(distance>1e-7f) {
+        const float amag=fminf(aLimit,fminf(sqrtf(2*jerk*distance),distance/dt));
+        if(amag<distance/dt) s->limitFlags|=H3C_LIMIT_TARGET;
+        for(unsigned j=0;j<3;j++) desired[j]=dv[j]*amag/distance;
+    }
+    for(unsigned j=0;j<3;j++) da[j]=desired[j]-s->targetAccel[j];
+    if(limit3(da,jerk*dt)) s->limitFlags|=H3C_LIMIT_TARGET;
+    for(unsigned j=0;j<3;j++) {
+        const float old=s->targetAccel[j];
+        s->targetAccel[j]+=da[j];
+        s->vref[j]+=(old+s->targetAccel[j])*0.5f*dt;
+    }
+}
 bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     if(!i->request||!configOK(c)||!inputOK(i)) { h3cReset(s); return false; }
     const float dt=i->dt;
@@ -132,22 +197,13 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     if(s->mode!=H3C_ALIGN) {
         if(!s->neutralReady && fabsf(i->pitch-s->neutralPitch)<=c->deadbandZ) s->neutralReady=true;
         if(!s->neutralReady) pilotV[2]=0;
-        if(norm(pilotV)>1e-5f) {s->mode=H3C_SLEW;s->settled=0;}
-        else if(s->mode==H3C_SLEW) {s->mode=H3C_BRAKE;s->settled=0;}
     }
-    float goal[3]={0},ff[3]={0};
-    if(s->mode==H3C_HOLD) {
-        for(unsigned j=0;j<3;j++) goal[j]=c->kpPos*(s->target[j]-i->p[j]);
-        limitXY(goal,c->maxXY); goal[2]=clamp(goal[2],-c->maxZ,c->maxZ);
-    } else if(s->mode==H3C_SLEW) memcpy(goal,pilotV,sizeof(goal));
+    float goal[3]={0};
+    referenceGoal(s,c,i,pilotV,goal);
     if(c->verticalOnly) goal[0]=goal[1]=0;
-    float dv[3]; for(unsigned j=0;j<3;j++) dv[j]=goal[j]-s->vref[j];
-    // Only initial engagement uses braking acceleration; once XYZ hold is
-    // captured, all corrections, slew, slew release and recapture use slewAccel.
-    const float aLimit=(s->established||s->mode==H3C_SLEW)?c->slewAccel:brakeLimit(c,i);
-    s->accelLimit=aLimit;
-    if(limit3(dv,aLimit*dt)) s->limitFlags|=H3C_LIMIT_TARGET;
-    for(unsigned j=0;j<3;j++) { s->vref[j]+=dv[j]; s->targetAccel[j]=dv[j]/dt; ff[j]=(s->mode!=H3C_HOLD)?s->targetAccel[j]:0; }
+    referenceStep(s,c,i,goal);
+    // Use the same continuous reference acceleration across all phases.
+    const float *ff=s->targetAccel;
     float error[3], candidateI[3], raw[3];
     for(unsigned j=0;j<3;j++) {
         error[j]=s->vref[j]-i->v[j];
@@ -164,8 +220,9 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     const float axisSign=s->thrustSign!=0?s->thrustSign:s->sign;
     float body[3]; rotorAxisBody(i,s->thrust,axisSign,body);
     s->alignment=acosf(clamp(body[2],-1,1))/H3C_RAD;
-    if(s->alignment>=c->alignStart && s->mode!=H3C_ALIGN) {s->mode=H3C_ALIGN;s->settled=0;memcpy(s->vref,i->v,sizeof(s->vref));if(c->verticalOnly) s->vref[0]=s->vref[1]=0;memset(s->integral,0,sizeof(s->integral));}
-    s->authority=clamp((c->alignStart-s->alignment)/(c->alignStart-c->alignFull),0,1);
+    // ALIGN is an engagement-only state. Do not re-enter or attenuate
+    // collective for normal thrust-vector tracking error after recovery.
+    s->authority=s->mode==H3C_ALIGN?clamp((c->alignStart-s->alignment)/(c->alignStart-c->alignFull),0,1):1;
     // Body Z cross desired body-axis. Deterministic roll for exact antipodal case.
     const float axisNorm=hypotf(body[0],body[1]);
     float rateWanted[2]={0};
@@ -204,10 +261,20 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
         saturated=true;
     }
     if(s->mode==H3C_ALIGN && s->alignment<=c->alignFull) {s->mode=H3C_BRAKE;s->settled=0;}
-    if(!saturated && s->mode!=H3C_ALIGN) memcpy(s->integral,candidateI,sizeof(candidateI));
-    else if(s->mode==H3C_ALIGN) memset(s->integral,0,sizeof(s->integral));
+    // Physical thrust clipping: remove only the integral increment that
+    // pushes farther along the saturated force vector. Permit orthogonal
+    // and unwinding corrections. ALIGN/blend retain existing gating.
+    if(s->mode==H3C_ALIGN) memset(s->integral,0,sizeof(s->integral));
+    else if(!(s->limitFlags&(H3C_LIMIT_ALIGNMENT|H3C_LIMIT_BLEND))) {
+        if((s->limitFlags&H3C_LIMIT_COLLECTIVE) && thrust>0.01f) {
+            float dot=0;
+            for(unsigned j=0;j<3;j++) dot+=(candidateI[j]-s->integral[j])*s->thrust[j];
+            if(dot>0) for(unsigned j=0;j<3;j++) candidateI[j]-=dot*s->thrust[j]/(thrust*thrust);
+        }
+        memcpy(s->integral,candidateI,sizeof(candidateI));
+    }
     s->saturated=saturated;
-    if(s->mode==H3C_BRAKE) {
+    if(s->mode==H3C_BRAKE && !s->established) {
         const float speed=c->verticalOnly?fabsf(i->v[2]):norm(i->v);
         if(speed<c->exitSpeed&&norm(s->vref)<c->exitSpeed&&s->alignment<=c->alignFull) s->settled+=dt;
         else s->settled=0;
@@ -216,7 +283,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
             s->mode=H3C_HOLD;s->established=true;
             }
     }
-    s->valid=finiteVec(s->accel)&&finiteVec(s->thrust)&&gpsHoldImuFinite(s->rate[0])&&
+    s->valid=finiteVec(s->vref)&&finiteVec(s->targetAccel)&&finiteVec(s->integral)&&finiteVec(s->accel)&&finiteVec(s->thrust)&&gpsHoldImuFinite(s->rate[0])&&
         gpsHoldImuFinite(s->rate[1])&&gpsHoldImuFinite(s->pitch);
     if(!s->valid) h3cReset(s);
     return s->valid;
@@ -299,7 +366,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
         .kpPos=applied.pos_kp*.01f,.kp=applied.vel_kp*.01f,
         .ki=applied.vel_ki*.01f,.kd=applied.vel_kd*.01f,
         .kpZ=applied.vel_z_kp*.01f,.kiZ=applied.vel_z_ki*.01f,.kdZ=applied.vel_z_kd*.01f,
-        .brakingAccel=applied.braking_accel_max,.brakingMin=applied.braking_accel_min,.brakingTime=applied.braking_time_ms*.001f,.slewAccel=applied.slew_accel,
+        .brakingAccel=applied.braking_accel_max,.brakingMin=applied.braking_accel_min,.brakingTime=applied.braking_time_ms*.001f,.slewAccel=applied.slew_accel,.jerk=applied.jerk,
         .rate=applied.max_angular_rate,.angularAccel=applied.max_angular_accel,
         .alignStart=applied.align_collective_start_deg,.alignFull=applied.align_collective_full_deg,
         .exitSpeed=applied.brake_exit_velocity_x_10*.1f,.settle=applied.settle_ms*.001f,

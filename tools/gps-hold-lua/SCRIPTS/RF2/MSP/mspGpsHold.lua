@@ -1,4 +1,4 @@
--- GPL-3.0-or-later. GPS Hold v0.4 atomic configuration; raw CLI integers.
+-- GPL-3.0-or-later. GPS Hold v0.5 atomic configuration; raw CLI integers.
 local native={cmd=0x4F0A,fields={
     {key="gps_hold_active",kind="U8",min=0,max=1,default=0,title="Flight authority (0/1)",scale=1,unit="",section="Mode & Activation"},
     {key="gps_hold_upright_only",kind="U8",min=0,max=1,default=1,title="Upright only (0/1)",scale=1,unit="",section="Mode & Activation"},
@@ -12,7 +12,7 @@ local native={cmd=0x4F0A,fields={
     {key="gps_hold_baro_drift_tau_s",kind="U16",min=0,max=600,default=0,title="GPS altitude tau (0=off)",scale=1,unit=" s",section="Sensor Fusion"},
     {key="gps_hold_pos_kp",kind="U16",min=1,max=1000,default=100,title="Position Kp",scale=100,unit="",section="Position & Velocity Gains"},
     {key="gps_hold_vel_kp",kind="U16",min=1,max=1000,default=200,title="Horizontal Kp",scale=100,unit="",section="Position & Velocity Gains"},
-    {key="gps_hold_vel_ki",kind="U16",min=0,max=1000,default=10,title="Horizontal Ki",scale=100,unit="",section="Position & Velocity Gains"},
+    {key="gps_hold_vel_ki",kind="U16",min=0,max=1000,default=60,title="Horizontal Ki",scale=100,unit="",section="Position & Velocity Gains"},
     {key="gps_hold_vel_kd",kind="U16",min=0,max=1000,default=26,title="Horizontal Kd",scale=100,unit="",section="Position & Velocity Gains"},
     {key="gps_hold_vel_z_kp",kind="U16",min=1,max=1000,default=588,title="Vertical Kp",scale=100,unit="",section="Position & Velocity Gains"},
     {key="gps_hold_vel_z_ki",kind="U16",min=0,max=1000,default=196,title="Vertical Ki",scale=100,unit="",section="Position & Velocity Gains"},
@@ -20,6 +20,7 @@ local native={cmd=0x4F0A,fields={
     {key="gps_hold_braking_accel_max",kind="U16",min=1,max=100,default=10,title="Max braking accel",scale=1,unit=" m/s^2",section="Motion Limits"},
     {key="gps_hold_braking_accel_min",kind="U16",min=0,max=100,default=2,title="Min braking accel",scale=1,unit=" m/s^2",section="Motion Limits"},
     {key="gps_hold_slew_accel",kind="U16",min=1,max=100,default=3,title="Slew accel",scale=1,unit=" m/s^2",section="Motion Limits"},
+    {key="gps_hold_jerk",kind="U16",min=1,max=65535,default=50,title="Jerk limit",scale=1,unit=" m/s^3",section="Motion Limits"},
     {key="gps_hold_braking_time_ms",kind="U16",min=1,max=65535,default=1000,title="Braking T",scale=1,unit=" ms",section="Motion Limits"},
     {key="gps_hold_brake_exit_velocity_x_10",kind="U16",min=1,max=20,default=6,title="Brake exit velocity",scale=10,unit=" m/s",section="Motion Limits"},
     {key="gps_hold_settle_ms",kind="U16",min=5,max=3000,default=300,title="Settle time",scale=1,unit=" ms",section="Motion Limits"},
@@ -39,7 +40,7 @@ local native={cmd=0x4F0A,fields={
 }}
 local groups={native}
 local function encode(g,values)
-    local bytes={71,72,4}
+    local bytes={71,72,5}
     local v={}
     for i,f in ipairs(g.fields) do
         local x=values[i]
@@ -56,7 +57,7 @@ local function encode(g,values)
     return bytes
 end
 local function decode(g,bytes)
-    if type(bytes)~="table" or #bytes~=69 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=4 then return nil end
+    if type(bytes)~="table" or #bytes~=71 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=5 then return nil end
     local v,p={},4
     for i,f in ipairs(g.fields) do
         local x=bytes[p];p=p+1
@@ -93,7 +94,7 @@ local function disarmed(ok,fail)
 end
 local function commit(values,ok,fail)
     local payload=encode(native,values[1])
-    if not payload or #payload~=69 then fail();return end
+    if not payload or #payload~=71 then fail();return end
     request(0x4F0B,payload,{},function()
         if rf2.runningInSimulator then simulated=values[1] end
         ok()

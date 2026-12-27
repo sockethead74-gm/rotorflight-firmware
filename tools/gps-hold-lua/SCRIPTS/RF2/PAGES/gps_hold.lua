@@ -47,7 +47,7 @@ function page:read()
     local function fail()
         if token~=generation then return end
         for _,group in ipairs(data) do for _,d in ipairs(group) do d.value=nil end end
-        finish("Need GPS Hold v0.4 / link",false)
+        finish("Need GPS Hold v0.5 / link",false)
     end
     local function nextGroup(gi)
         if token~=generation then return end

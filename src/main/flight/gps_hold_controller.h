@@ -1,10 +1,10 @@
-// GPL-3.0-or-later. GPS Hold v0.4, controller core and flight adapter.
+// GPL-3.0-or-later. GPS Hold v0.5, controller core and flight adapter.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 typedef enum { H3C_OFF, H3C_ALIGN, H3C_BRAKE, H3C_HOLD, H3C_SLEW } h3cMode_t;
 typedef struct {
-    float kpPos,kp,ki,kd,kpZ,kiZ,kdZ,brakingAccel,brakingMin,brakingTime,slewAccel,rate,angularAccel,alignStart,alignFull,exitSpeed,settle,blend;
+    float kpPos,kp,ki,kd,kpZ,kiZ,kdZ,brakingAccel,brakingMin,brakingTime,slewAccel,jerk,rate,angularAccel,alignStart,alignFull,exitSpeed,settle,blend;
     float hoverPitch,pitchMin,pitchMax,maxXY,maxZ,minZ,deadbandXY,deadbandZ;
     bool uprightOnly,verticalOnly;
 } h3cConfig_t;
@@ -27,6 +27,8 @@ typedef struct {
     float neutralPitch,captureTime,captureSum;
     float targetAccel[3],accelLimit;
     uint32_t limitFlags;
+    uint8_t slewPending; // XY/Z groups awaiting independent recapture after initial XYZ capture
+    float slewSettled[2];
     bool neutralCaptured;
     bool established, neutralReady, saturated, valid;
 } h3cState_t;

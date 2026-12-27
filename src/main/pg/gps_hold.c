@@ -17,7 +17,7 @@ PG_RESET_TEMPLATE(gpsHoldConfig_t, gpsHoldConfig,
     .baro_drift_tau_s=0,
     .pos_kp=100,
     .vel_kp=200,
-    .vel_ki=10,
+    .vel_ki=60,
     .vel_kd=26,
     .vel_z_kp=588,
     .vel_z_ki=196,
@@ -38,6 +38,7 @@ PG_RESET_TEMPLATE(gpsHoldConfig_t, gpsHoldConfig,
     .align_collective_full_deg=15,
     .engage_ms=200,
     .collective_deadband_x_10=30,
-    .cyclic_deadband_pct=2
+    .cyclic_deadband_pct=2,
+    .jerk=50
 );
 #endif

@@ -1,11 +1,11 @@
-// GPL-3.0-or-later. Host regression tests for v0.3 trajectory and recovery.
+// GPL-3.0-or-later. Host regression tests for v0.5 trajectory and recovery.
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include "flight/gps_hold_controller.h"
 static h3cConfig_t config(void) {
-    return (h3cConfig_t){.kpPos=1,.kp=2,.ki=.1f,.kd=.26f,.kpZ=5.88f,.kiZ=1.96f,
-        .brakingAccel=10,.brakingMin=2,.brakingTime=1,.slewAccel=3,
+    return (h3cConfig_t){.kpPos=1,.kp=2,.ki=.6f,.kd=.26f,.kpZ=5.88f,.kiZ=1.96f,
+        .brakingAccel=10,.brakingMin=2,.brakingTime=1,.slewAccel=3,.jerk=50,
         .rate=300,.angularAccel=1500,.alignStart=45,.alignFull=15,.exitSpeed=.6f,.settle=.3f,
         .blend=.2f,.hoverPitch=5,.pitchMin=-14,.pitchMax=14,.maxXY=7.0f,.maxZ=5,
         .minZ=.3f,.deadbandXY=.02f,.deadbandZ=3,.uprightOnly=true};
@@ -16,8 +16,11 @@ static h3cInput_t upright(void) {
 }
 static float magnitude(const float v[3]) {return sqrtf(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);}
 static void step(h3cState_t *s,h3cConfig_t *c,h3cInput_t *i) {
+    float previous[3]; for(unsigned j=0;j<3;j++) previous[j]=s->targetAccel[j];
     assert(h3cStep(s,c,i));assert(s->valid);
-    assert(magnitude(s->targetAccel)<=s->accelLimit+.005f);
+    float da[3]; for(unsigned j=0;j<3;j++) da[j]=s->targetAccel[j]-previous[j];
+    assert(magnitude(da)<=c->jerk*i->dt+.001f);
+    assert(magnitude(s->targetAccel)<=fmaxf(s->accelLimit,magnitude(previous))+.005f);
     assert(s->pitch>=c->pitchMin && s->pitch<=c->pitchMax);
 }
 int main(void) {
@@ -37,8 +40,8 @@ int main(void) {
     // Start at measured velocity, use norm-based acceleration target.
     i=upright();i.v[0]=3;i.v[2]=4;h3cReset(&s);
     step(&s,&c,&i);assert(fabsf(s.accelLimit-5)<.001f);
-    assert(fabsf(s.vref[0]-2.985f)<.001f && fabsf(s.vref[2]-3.98f)<.001f);
-    assert(fabsf(magnitude(s.targetAccel)-5)<.001f);
+    assert(fabsf(s.vref[0]-2.999625f)<.001f && fabsf(s.vref[2]-3.9995f)<.001f);
+    assert(fabsf(magnitude(s.targetAccel)-.25f)<.001f);
     // User's recorded second engagement, no sideways recovery or zero pitch.
     i=upright();i.v[0]=-1.219f;i.v[1]=.971f;i.v[2]=1.873f;i.pitch=7.33f;
     h3cReset(&s);step(&s,&c,&i);assert(s.alignment<20 && s.pitch>0 && s.mode==H3C_BRAKE);
@@ -63,14 +66,17 @@ int main(void) {
     // Full negative collective still available to brake upward motion above g.
     c=config();c.blend=0;c.kiZ=0;
     i=upright();i.v[2]=12;h3cReset(&s);step(&s,&c,&i);
+    for(unsigned k=0;k<45;k++) step(&s,&c,&i);
     assert(s.sign==1 && s.thrustSign==-1 && s.pitch<0 && s.accelLimit==10);
     assert(fabsf(s.targetAccel[2]+10)<.002f);
     c.uprightOnly=false;i.r[1][1]=1;i.r[2][2]=-1;i.pitch=-5;h3cReset(&s);step(&s,&c,&i);
+    for(unsigned k=0;k<45;k++) step(&s,&c,&i);
     assert(s.sign==-1 && s.thrustSign==1 && s.pitch>0);
     c=config();c.blend=0;c.brakingAccel=100;c.brakingTime=.1f;
     i=upright();i.v[2]=60;h3cReset(&s);step(&s,&c,&i);
+    for(unsigned k=0;k<100;k++) step(&s,&c,&i);
     assert(s.accelLimit==100 && s.pitch==-14 && s.saturated && (s.limitFlags&H3C_LIMIT_COLLECTIVE));
-    i.v[2]=-60;h3cReset(&s);step(&s,&c,&i);assert(s.pitch==14 && s.saturated);
+    i.v[2]=-60;h3cReset(&s);step(&s,&c,&i);for(unsigned k=0;k<100;k++) step(&s,&c,&i);assert(s.pitch==14 && s.saturated);
     c.brakingAccel=100.01f;h3cReset(&s);assert(!h3cStep(&s,&c,&i));
     c=config();c.brakingMin=11;assert(!h3cStep(&s,&c,&i));
     // Upright-only recovery retains alignment gating and rate limits.
@@ -89,5 +95,37 @@ int main(void) {
         i.a[2]=9.80665f*(s.pitch/7-1);i.v[2]+=i.a[2]*i.dt;i.p[2]+=i.v[2]*i.dt;i.appliedPitch=s.pitch;
     }
     assert(s.established && fabsf(i.v[2])<.02f && fabsf(s.pitch-7)<.03f && s.integral[2]>3);
-    puts("GPS Hold v0.4 trajectory, slew, neutral, recovery and model mismatch checks passed");
+    // Normal tracking error never re-enters ALIGN or attenuates collective.
+    c=config();i=upright();h3cReset(&s);
+    for(unsigned k=0;k<300;k++) step(&s,&c,&i);
+    s.integral[0]=2;i.r[0][0]=0;i.r[0][2]=1;i.r[2][0]=-1;i.r[2][2]=0;
+    step(&s,&c,&i);assert(s.mode==H3C_HOLD && s.authority==1 && s.integral[0]>1.9f);
+    assert(!(s.limitFlags&H3C_LIMIT_ALIGNMENT));
+    // After initial capture, horizontal slew retains the Z position goal and
+    // vertical slew retains XY. Release captures only the commanded group.
+    c=config();i=upright();h3cReset(&s);
+    for(unsigned k=0;k<300;k++) step(&s,&c,&i);
+    i.p[2]=1;i.cyclic[0]=.5f;step(&s,&c,&i);
+    assert(s.mode==H3C_SLEW && s.slewPending==1 && s.target[2]==0 && s.vref[2]<0);
+    i.cyclic[0]=0;i.p[0]=2;i.p[2]=0;
+    for(unsigned k=0;k<300;k++) step(&s,&c,&i);
+    assert(s.mode==H3C_HOLD && s.target[0]==2 && s.target[2]==0);
+    i.p[0]=3;i.pitch=10;step(&s,&c,&i);
+    assert(s.mode==H3C_SLEW && s.slewPending==2 && s.target[0]==2 && s.vref[0]<0);
+    // Reference integration and jerk continuity during stick reversals.
+    i=upright();h3cReset(&s);
+    for(unsigned k=0;k<300;k++) step(&s,&c,&i);
+    for(unsigned k=0;k<240;k++) {
+        i.cyclic[0]=k<120?1:-1;
+        float v0=s.vref[0],a0=s.targetAccel[0];step(&s,&c,&i);
+        assert(fabsf(s.vref[0]-v0-.5f*(a0+s.targetAccel[0])*i.dt)<.00001f);
+    }
+    // Clipped thrust permits orthogonal integral growth and blocks outward growth.
+    i=upright();h3cReset(&s);c.blend=0;
+    for(unsigned k=0;k<300;k++) step(&s,&c,&i);
+    s.integral[2]=100;i.v[0]=-1;i.v[2]=-1;
+    const float oldZ=s.integral[2];step(&s,&c,&i);
+    assert(s.limitFlags&H3C_LIMIT_COLLECTIVE);
+    assert(s.integral[0]>0 && s.integral[2]<=oldZ+.001f);
+    puts("GPS Hold v0.5 trajectory, slew, neutral, recovery, jerk, axis hold and anti-windup checks passed");
 }

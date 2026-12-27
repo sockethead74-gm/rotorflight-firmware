@@ -1065,6 +1065,7 @@ const clivalue_t valueTable[] = {
     { "gps_hold_braking_accel_max", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, braking_accel_max) },
     { "gps_hold_braking_accel_min", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, braking_accel_min) },
     { "gps_hold_slew_accel", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, slew_accel) },
+    { "gps_hold_jerk", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 65535 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, jerk) },
     { "gps_hold_braking_time_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 65535 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, braking_time_ms) },
     { "gps_hold_brake_exit_velocity_x_10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 20 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, brake_exit_velocity_x_10) },
     { "gps_hold_settle_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 5, 3000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, settle_ms) },

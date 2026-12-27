@@ -1363,7 +1363,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
     case MSP2_GET_GPS_HOLD_CONFIG:
         sbufWriteU8(dst, 'G');
         sbufWriteU8(dst, 'H');
-        sbufWriteU8(dst, 4);
+        sbufWriteU8(dst, 5);
         sbufWriteU8(dst, gpsHoldConfig()->active);
         sbufWriteU8(dst, gpsHoldConfig()->upright_only);
         sbufWriteU8(dst, gpsHoldConfig()->vertical_only);
@@ -1384,6 +1384,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, gpsHoldConfig()->braking_accel_max);
         sbufWriteU16(dst, gpsHoldConfig()->braking_accel_min);
         sbufWriteU16(dst, gpsHoldConfig()->slew_accel);
+        sbufWriteU16(dst, gpsHoldConfig()->jerk);
         sbufWriteU16(dst, gpsHoldConfig()->braking_time_ms);
         sbufWriteU16(dst, gpsHoldConfig()->brake_exit_velocity_x_10);
         sbufWriteU16(dst, gpsHoldConfig()->settle_ms);
@@ -3945,8 +3946,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
 
 #ifdef USE_GPS_HOLD
     case MSP2_COMMIT_GPS_HOLD_CONFIG: {
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=69 ||
-            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=4)
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=71 ||
+            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=5)
             return MSP_RESULT_ERROR;
         gpsHoldConfig_t c=*gpsHoldConfig();
         c.active=sbufReadU8(src);
@@ -3969,6 +3970,7 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         c.braking_accel_max=sbufReadU16(src);
         c.braking_accel_min=sbufReadU16(src);
         c.slew_accel=sbufReadU16(src);
+        c.jerk=sbufReadU16(src);
         c.braking_time_ms=sbufReadU16(src);
         c.brake_exit_velocity_x_10=sbufReadU16(src);
         c.settle_ms=sbufReadU16(src);
