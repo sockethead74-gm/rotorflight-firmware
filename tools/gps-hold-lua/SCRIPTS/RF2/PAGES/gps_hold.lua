@@ -4,7 +4,7 @@ local template = rf2.executeScript(rf2.radio.template)
 local x, line = template.margin, template.lineSpacing
 local y = rf2.radio.yMinLimit - template.tableSpacing.header
 local fields, labels, data, original = {}, {}, {}, {}
-local page = {title="GPS Hold", fields=fields, labels=labels, readOnly=true, gpsHold=true}
+local page = {title="RF GPS Hold v0.6", fields=fields, labels=labels, readOnly=true, gpsHold=true}
 local function heading(t)
     y = y + line
     labels[#labels+1] = {t=t, x=x, y=y}
@@ -23,11 +23,16 @@ local function field(gi,i)
     local f=api.groups[gi].fields[i]
     y=y+line
     fields[#fields+1]={t=f.title,x=x,y=y,sp=x+template.listSpacing.field,w=100,data=data[gi][i],readOnly=true}
+    -- RF2 draws data.unit as a fixed suffix, not part of the numeric input.
+    -- Keep the valid range a separate non-editable label. A separate row
+    -- avoids clipping on narrower radios.
+    y=y+line
+    labels[#labels+1]={t="Range: "..tostring(f.min/f.scale).." - "..tostring(f.max/f.scale)..f.unit,x=x,y=y}
 end
-local section
-for i,f in ipairs(api.groups[1].fields) do
-    if f.section~=section then section=f.section;heading(section) end
-    field(1,i)
+local sections={"Mode & Activation","Sensor Fusion","Position & Velocity Gains","Motion Limits","Collective & Recovery","Throttle Settings"}
+for _,section in ipairs(sections) do
+    heading(section)
+    for i,f in ipairs(api.groups[1].fields) do if f.section==section then field(1,i) end end
 end
 local generation, busy = 0, false
 local function finish(msg, ok)
@@ -47,7 +52,7 @@ function page:read()
     local function fail()
         if token~=generation then return end
         for _,group in ipairs(data) do for _,d in ipairs(group) do d.value=nil end end
-        finish("Need GPS Hold v0.5 / link",false)
+        finish("Need GPS Hold v0.6 / link",false)
     end
     local function nextGroup(gi)
         if token~=generation then return end

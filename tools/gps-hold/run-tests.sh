@@ -12,3 +12,6 @@ touch "$tmp/platform.h"
 
 "${CC:-gcc}" -std=c11 -Wall -Wextra -Werror -O2 -DGPS_HOLD_CONFIG_HOST_TEST -Isrc/main tests/gps_hold_migration.c -o "$tmp/migrate"
 "$tmp/migrate"
+
+"${CC:-gcc}" -std=c11 -Wall -Wextra -Werror -O2 -ffast-math -fsanitize=undefined -fno-sanitize-recover=all -DGPS_HOLD_CONTROLLER_HOST_TEST -I"$tmp" -Isrc/main tests/gps_hold_slew_sim.c src/main/flight/gps_hold_controller.c -lm -o "$tmp/slew-sim"
+"$tmp/slew-sim"

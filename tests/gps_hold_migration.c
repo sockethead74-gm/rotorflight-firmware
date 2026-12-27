@@ -10,7 +10,10 @@ int main(void) {
     gpsHoldV03Vertical_t v={.move_speed_x10=50,.min_move_speed=3,.deadband=30};
     gpsHoldConfig_t c=gpsHoldDefaults();
     assert(gpsHoldConfigValid(&c,13));
-    assert(c.vel_ki==60 && c.jerk==50);
+    assert(c.vel_ki==60 && c.jerk==50 && c.vel_z_kp==150 && c.d_filter_ms==50);
+    gpsHoldConfig_t v5=c;v5.vel_z_kp=90;v5.d_filter_ms=0;
+    memcpy(&c,&v5,offsetof(gpsHoldConfig_t,d_filter_ms));
+    assert(c.vel_z_kp==90 && c.d_filter_ms==50 && c.rotor_radius_mm==250);
     // v0.4 PG v2 reset then prefix copy preserves tuning and initializes jerk.
     gpsHoldConfig_t old=c;old.vel_ki=42;old.jerk=0;
     memcpy(&c,&old,offsetof(gpsHoldConfig_t,jerk));
@@ -26,5 +29,5 @@ int main(void) {
     assert(c.brake_exit_velocity_x_10==5 && c.braking_accel_max==100);
     assert(!gpsHoldMigrateV03(&c,&h,sizeof h-1,&v,sizeof v,13));
     h.aux=14;assert(!gpsHoldMigrateV03(&c,&h,sizeof h,&v,sizeof v,13));
-    printf("GPS Hold migration passed (v0.3 PG sizes: %zu, %zu; v0.5: %zu)\n",sizeof h,sizeof v,sizeof c);
+    printf("GPS Hold migration passed (v0.3 PG sizes: %zu, %zu; v0.6: %zu)\n",sizeof h,sizeof v,sizeof c);
 }

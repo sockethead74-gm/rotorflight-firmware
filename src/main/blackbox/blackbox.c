@@ -367,6 +367,20 @@ static const blackboxDeltaFieldDefinition_t blackboxMainFields[] =
     {"h3cAppliedPitchRate", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"h3cAppliedCollective", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
     {"h3cManualCollective", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cRefPosN", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cRefPosE", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cRefPosU", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cAxisN", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cAxisE", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cAxisU", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cTiltCap", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cAirflowPitch", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cRpmRef", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cRpm", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cRpmScale", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cFfN", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cFfE", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
+    {"h3cFfU", -1, SIGNED, .Ipredict = PREDICT(0), .Iencode = ENCODING(SIGNED_VB), .Ppredict = PREDICT(PREVIOUS), .Pencode = ENCODING(SIGNED_VB), CONDITION(POSHOLD)},
 #endif
 };
 
@@ -1777,6 +1791,13 @@ static bool blackboxWriteSysinfo(void)
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_align_collective_full_deg", "%u", gpsHoldConfig()->align_collective_full_deg);
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_engage_ms", "%u", gpsHoldConfig()->engage_ms);
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_collective_deadband_x_10", "%u", gpsHoldConfig()->collective_deadband_x_10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_d_filter_ms", "%u", gpsHoldConfig()->d_filter_ms);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_tilt_low_deg", "%u", gpsHoldConfig()->tilt_low_deg);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_tilt_low_speed", "%u", gpsHoldConfig()->tilt_low_speed);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_tilt_high_speed", "%u", gpsHoldConfig()->tilt_high_speed);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_airflow_comp_pct", "%u", gpsHoldConfig()->airflow_comp_pct);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_rotor_radius_mm", "%u", gpsHoldConfig()->rotor_radius_mm);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_jerk", "%u", gpsHoldConfig()->jerk);
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_cyclic_deadband_pct", "%u", gpsHoldConfig()->cyclic_deadband_pct);
 
 #endif

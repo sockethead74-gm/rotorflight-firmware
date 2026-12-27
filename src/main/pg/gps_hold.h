@@ -1,4 +1,4 @@
-// GPL-3.0-or-later. GPS Hold v0.5 settings; integer CLI storage, SI controller internals.
+// GPL-3.0-or-later. GPS Hold v0.6 settings; integer CLI storage, SI controller internals.
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
@@ -42,6 +42,12 @@ typedef struct {
     uint16_t collective_deadband_x_10;
     uint16_t cyclic_deadband_pct;
     uint16_t jerk; // m/s^3; appended, preserving v0.4 PG v2 prefix
+    uint16_t d_filter_ms;
+    uint16_t tilt_low_deg;
+    uint16_t tilt_low_speed;
+    uint16_t tilt_high_speed;
+    uint16_t airflow_comp_pct;
+    uint16_t rotor_radius_mm;
 } gpsHoldConfig_t;
 #ifndef GPS_HOLD_CONFIG_HOST_TEST
 PG_DECLARE(gpsHoldConfig_t, gpsHoldConfig);
@@ -100,6 +106,8 @@ static inline bool gpsHoldConfigValid(const gpsHoldConfig_t *c, unsigned maxAux)
         c->collective_deadband_x_10<=50 &&
         c->cyclic_deadband_pct<=25 &&
         c->jerk>=1 &&
+        c->tilt_low_deg<=90 && c->tilt_low_speed<c->tilt_high_speed &&
+        c->airflow_comp_pct<=100 && c->rotor_radius_mm>0 &&
         c->aux_min_us<c->aux_max_us &&
         c->braking_accel_min<=c->braking_accel_max &&
         c->align_collective_full_deg<c->align_collective_start_deg &&
@@ -121,7 +129,7 @@ static inline gpsHoldConfig_t gpsHoldDefaults(void) {
         .vel_kp=200,
         .vel_ki=60,
         .vel_kd=26,
-        .vel_z_kp=588,
+        .vel_z_kp=150,
         .vel_z_ki=196,
         .vel_z_kd=0,
         .braking_accel_max=10,
@@ -142,5 +150,12 @@ static inline gpsHoldConfig_t gpsHoldDefaults(void) {
         .collective_deadband_x_10=30,
         .cyclic_deadband_pct=2,
         .jerk=50,
+        .d_filter_ms=50,
+        .tilt_low_deg=45,
+        .tilt_low_speed=7,
+        .tilt_high_speed=13,
+        .airflow_comp_pct=100,
+        .rotor_radius_mm=250,
     };
 }
+

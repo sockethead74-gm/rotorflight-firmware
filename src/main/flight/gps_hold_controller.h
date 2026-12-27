@@ -1,4 +1,4 @@
-// GPL-3.0-or-later. GPS Hold v0.5, controller core and flight adapter.
+// GPL-3.0-or-later. GPS Hold v0.6, controller core and flight adapter.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -6,18 +6,19 @@ typedef enum { H3C_OFF, H3C_ALIGN, H3C_BRAKE, H3C_HOLD, H3C_SLEW } h3cMode_t;
 typedef struct {
     float kpPos,kp,ki,kd,kpZ,kiZ,kdZ,brakingAccel,brakingMin,brakingTime,slewAccel,jerk,rate,angularAccel,alignStart,alignFull,exitSpeed,settle,blend;
     float hoverPitch,pitchMin,pitchMax,maxXY,maxZ,minZ,deadbandXY,deadbandZ;
+    float dFilter,tiltLow,tiltLowSpeed,tiltHighSpeed,airflowComp,rotorRadius;
     bool uprightOnly,verticalOnly;
 } h3cConfig_t;
 typedef struct {
     float p[3],v[3],a[3],r[3][3],yaw,cyclic[2],pitch,gyro[2],dt;
     bool request,valid;
-    float appliedPitch;
+    float appliedPitch,rpm;
     bool captureSampleValid;
 } h3cInput_t;
 enum {
     H3C_LIMIT_TARGET=1U<<0, H3C_LIMIT_COLLECTIVE=1U<<1,
     H3C_LIMIT_ALIGNMENT=1U<<2, H3C_LIMIT_BLEND=1U<<3,
-    H3C_LIMIT_RATE=1U<<4, H3C_LIMIT_ANG_ACCEL=1U<<5
+    H3C_LIMIT_RATE=1U<<4, H3C_LIMIT_ANG_ACCEL=1U<<5, H3C_LIMIT_TILT=1U<<6, H3C_LIMIT_UP_THRUST=1U<<7
 };
 typedef struct {
     h3cMode_t mode;
@@ -26,7 +27,10 @@ typedef struct {
     float alignment,authority,settled,elapsed,hover,engagePitch;
     float neutralPitch,captureTime,captureSum;
     float targetAccel[3],accelLimit;
+    float refPosition[3],dAccel[3],axisTarget[3],feedforward[3],tiltLimit,airflowPitch,rpmReference,rpmScale,currentRpm;
     uint32_t limitFlags;
+    uint8_t slewCommanded;
+    bool initialSlew;
     uint8_t slewPending; // XY/Z groups awaiting independent recapture after initial XYZ capture
     float slewSettled[2];
     bool neutralCaptured;
@@ -40,6 +44,7 @@ void gpsHoldControllerUpdate(timeUs_t now);
 bool gpsHoldFlightAuthority(void);
 float gpsHoldApplyRate(timeUs_t now,unsigned axis,float manual);
 float gpsHoldApplyCollective(timeUs_t now,float manual);
-enum { H3C_LOG_COUNT=36 };
+enum { H3C_LOG_COUNT=50 };
 void gpsHoldReadControllerLog(timeUs_t now,int32_t out[H3C_LOG_COUNT]);
 #endif
+

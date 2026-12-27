@@ -1363,7 +1363,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
     case MSP2_GET_GPS_HOLD_CONFIG:
         sbufWriteU8(dst, 'G');
         sbufWriteU8(dst, 'H');
-        sbufWriteU8(dst, 5);
+        sbufWriteU8(dst, 6);
         sbufWriteU8(dst, gpsHoldConfig()->active);
         sbufWriteU8(dst, gpsHoldConfig()->upright_only);
         sbufWriteU8(dst, gpsHoldConfig()->vertical_only);
@@ -1399,6 +1399,12 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, gpsHoldConfig()->engage_ms);
         sbufWriteU16(dst, gpsHoldConfig()->collective_deadband_x_10);
         sbufWriteU16(dst, gpsHoldConfig()->cyclic_deadband_pct);
+        sbufWriteU16(dst, gpsHoldConfig()->d_filter_ms);
+        sbufWriteU16(dst, gpsHoldConfig()->tilt_low_deg);
+        sbufWriteU16(dst, gpsHoldConfig()->tilt_low_speed);
+        sbufWriteU16(dst, gpsHoldConfig()->tilt_high_speed);
+        sbufWriteU16(dst, gpsHoldConfig()->airflow_comp_pct);
+        sbufWriteU16(dst, gpsHoldConfig()->rotor_radius_mm);
         sbufWriteU8(dst, motorConfig()->dshotThrottleDeadband);
         sbufWriteU8(dst, armingConfig()->throttle_threshold);
         break;
@@ -3946,8 +3952,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
 
 #ifdef USE_GPS_HOLD
     case MSP2_COMMIT_GPS_HOLD_CONFIG: {
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=71 ||
-            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=5)
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=83 ||
+            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=6)
             return MSP_RESULT_ERROR;
         gpsHoldConfig_t c=*gpsHoldConfig();
         c.active=sbufReadU8(src);
@@ -3985,6 +3991,12 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         c.engage_ms=sbufReadU16(src);
         c.collective_deadband_x_10=sbufReadU16(src);
         c.cyclic_deadband_pct=sbufReadU16(src);
+        c.d_filter_ms=sbufReadU16(src);
+        c.tilt_low_deg=sbufReadU16(src);
+        c.tilt_low_speed=sbufReadU16(src);
+        c.tilt_high_speed=sbufReadU16(src);
+        c.airflow_comp_pct=sbufReadU16(src);
+        c.rotor_radius_mm=sbufReadU16(src);
         const uint8_t dshot=sbufReadU8(src),arming=sbufReadU8(src);
         if (!gpsHoldConfigValid(&c,MAX_AUX_CHANNEL_COUNT) || dshot>200 || arming>100 ||
             sbufBytesRemaining(src)!=0 || ARMING_FLAG(ARMED)) return MSP_RESULT_ERROR;

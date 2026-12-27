@@ -1079,6 +1079,12 @@ const clivalue_t valueTable[] = {
     { "gps_hold_align_collective_full_deg", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 89 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, align_collective_full_deg) },
     { "gps_hold_engage_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 3000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, engage_ms) },
     { "gps_hold_collective_deadband_x_10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 50 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, collective_deadband_x_10) },
+    { "gps_hold_d_filter_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 65535 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, d_filter_ms) },
+    { "gps_hold_tilt_low_deg", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 90 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, tilt_low_deg) },
+    { "gps_hold_tilt_low_speed", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 65534 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, tilt_low_speed) },
+    { "gps_hold_tilt_high_speed", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 65535 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, tilt_high_speed) },
+    { "gps_hold_airflow_comp_pct", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, airflow_comp_pct) },
+    { "gps_hold_rotor_radius_mm", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 65535 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, rotor_radius_mm) },
     { "gps_hold_cyclic_deadband_pct", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 25 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, cyclic_deadband_pct) },
 #endif
 
