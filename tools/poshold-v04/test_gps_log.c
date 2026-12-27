@@ -17,13 +17,14 @@ bool gpsGetNativePvtLog(gpsNativePvt_t *out) {
     if (!havePvt) return false;
     *out=observation; return true;
 }
-static uint32_t words[64];
-static bool signedField[64];
+enum { WORD_CAPACITY = H3_LOG_COUNT + H3C_LOG_COUNT + ARRAYLEN(blackboxGpsGFields) };
+static uint32_t words[WORD_CAPACITY];
+static bool signedField[WORD_CAPACITY];
 static unsigned n;
 static uint8_t tag;
 void blackboxWrite(uint8_t b) { tag=b; }
-void blackboxWriteUnsignedVB(uint32_t u) { words[n]=u; signedField[n++]=false; }
-void blackboxWriteSignedVB(int32_t i) { words[n]=(uint32_t)i; signedField[n++]=true; }
+void blackboxWriteUnsignedVB(uint32_t u) { assert(n<WORD_CAPACITY); words[n]=u; signedField[n++]=false; }
+void blackboxWriteSignedVB(int32_t i) { assert(n<WORD_CAPACITY); words[n]=(uint32_t)i; signedField[n++]=true; }
 
 int main(void)
 {
