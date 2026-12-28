@@ -1,4 +1,4 @@
-// GPS Hold v0.7 trajectory tests at the actual 200 Hz update rate.
+// GPS Hold v0.9 trajectory tests at the actual 200 Hz update rate.
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -7,7 +7,7 @@ static h3cConfig_t config(void) {return (h3cConfig_t){
     .kpPos=1,.kp=2,.ki=.6f,.kd=.26f,.kpZ=1.5f,.kiZ=1.96f,
     .brakingAccel=10,.brakingMin=2,.brakingTime=1,.jerk=50,
     .slewAccel=2,.slewDecel=2,.slewAccelTime=3,.slewDecelTime=1,
-    .slewAccelJerk=2.5f,.slewDecelJerk=2.5f,.accelFF=1,
+    .slewAccelJerk=2.5f,.slewDecelJerk=2.5f,.accelFF=1,.slewAccelZ=3,.slewDecelZ=5,.slewAccelTimeZ=1,.slewDecelTimeZ=.5f,.slewAccelJerkZ=5,.slewDecelJerkZ=10,
     .rate=300,.angularAccel=1500,.alignStart=45,.alignFull=15,.exitSpeed=.6f,.settle=.3f,
     .blend=.2f,.hoverPitch=5,.pitchMin=-14,.pitchMax=14,.maxXY=7,.maxZ=5,.minZ=.3f,
     .deadbandXY=.02f,.deadbandZ=3,.dFilter=.05f,.tiltLow=45,.tiltLowSpeed=7,.tiltHighSpeed=13,
@@ -21,7 +21,10 @@ static void step(h3cState_t *s,h3cConfig_t *c,h3cInput_t *i) {
     for(unsigned j=0;j<3;j++){
         da[j]=s->targetAccel[j]-old[j];i->v[j]=s->vref[j];i->p[j]+=i->v[j]*i->dt;i->a[j]=s->targetAccel[j];
     }
-    assert(mag(da)<=s->trajectoryJerk*i->dt+.0001f);
+    if(s->trajectorySplit) {
+        assert(hypotf(da[0],da[1])<=s->trajectoryJerkGroup[0]*i->dt+.0001f);
+        assert(fabsf(da[2])<=s->trajectoryJerkGroup[1]*i->dt+.0001f);
+    } else assert(mag(da)<=s->trajectoryJerk*i->dt+.0001f);
 }
 int main(void){
     h3cConfig_t c=config();h3cInput_t i=input();h3cState_t s;h3cReset(&s);
@@ -79,8 +82,30 @@ int main(void){
             assert(a.target[held]==b.target[held]);
             assert(fabsf(a.feedforward[held])<.00001f);
             if(k==60) assert(a.vref[held]<0);
-            if(k<100) assert(fabsf(a.targetAccel[moving]-prev)<=.667f*i.dt+.0001f);
+            if(k<100) assert(fabsf(a.targetAccel[moving]-prev)<=(group?3.0f:.667f)*i.dt+.0001f);
         }
     }
-    puts("GPS Hold v0.8 ramp, release, reversal, feedforward and held-axis isolation checks passed");
+    // Reproduce the reference at the problematic descending stick release.
+    // Keep horizontal slew active to ensure the Z decel envelope is independent.
+    c=config();d=c;
+    d.slewAccelZ=2;d.slewDecelZ=2;d.slewAccelTimeZ=3;d.slewDecelTimeZ=1;
+    d.slewAccelJerkZ=2.5f;d.slewDecelJerkZ=2.5f;
+    h3cReset(&a);h3cReset(&b);i=input();j=i;
+    for(unsigned k=0;k<350;k++){step(&a,&c,&i);step(&b,&d,&j);}
+    i.cyclic[0]=j.cyclic[0]=.8f;i.pitch=j.pitch=0;
+    assert(h3cStep(&a,&c,&i));assert(h3cStep(&b,&d,&j));
+    a.vref[2]=b.vref[2]=i.v[2]=j.v[2]=-2.57f;
+    a.targetAccel[2]=b.targetAccel[2]=-.55f;
+    i.pitch=j.pitch=5;
+    unsigned fast=0,slow=0;
+    for(unsigned k=1;k<=600;k++) {
+        step(&a,&c,&i);step(&b,&d,&j);
+        if(!fast && fabsf(a.vref[2])<.15f) fast=k;
+        if(!slow && fabsf(b.vref[2])<.15f) slow=k;
+        assert(fabsf(a.vref[0]-b.vref[0])<.00001f);
+        if(k==100) assert(a.targetAccel[2]>3 && b.targetAccel[2]<1);
+    }
+    assert(fast && slow && fast<slow && fast<240);
+    printf("Vertical reference stop from -2.57 m/s: old %.2f s, new %.2f s (ideal reference only)\n",slow*.005,fast*.005);
+    puts("GPS Hold v0.9 ramp, release, reversal, feedforward and held-axis isolation checks passed");
 }

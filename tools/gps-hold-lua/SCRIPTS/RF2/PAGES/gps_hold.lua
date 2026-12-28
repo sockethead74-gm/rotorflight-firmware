@@ -2,9 +2,18 @@
 local api = rf2.useApi("mspGpsHold")
 local template = rf2.executeScript(rf2.radio.template)
 local x, line = template.margin, template.lineSpacing
+-- RF2's LVGL renderer multiplies x coordinates by 1.75, and field
+-- widths by screenMult. Reserve separate space for the number and suffix.
+local isLvgl = lvgl ~= nil
+local xScale = isLvgl and 1.75 or 1
+local wScale = isLvgl and (rf2.radio.screenMult or 1) or 1
+local screenW = LCD_W or 480
+local valueX = math.floor(screenW * 0.40 / xScale)
+local valueW = math.floor(screenW * 0.19 / wScale)
+local suffixX = math.ceil(screenW * 0.61 / xScale)
 local y = rf2.radio.yMinLimit - template.tableSpacing.header
 local fields, labels, data, original = {}, {}, {}, {}
-local page = {title="RF GPS Hold v0.7", fields=fields, labels=labels, readOnly=true, gpsHold=true}
+local page = {title="RF GPS Hold v0.9", fields=fields, labels=labels, readOnly=true, gpsHold=true}
 local function heading(t)
     y = y + line
     labels[#labels+1] = {t=t, x=x, y=y}
@@ -16,19 +25,30 @@ fields[1] = {x=x,y=y,data=status,readOnly=true}
 for gi,g in ipairs(api.groups) do
     data[gi]={}
     for i,f in ipairs(g.fields) do
-        data[gi][i]={min=f.min,max=f.max,scale=1,unit=f.unit.." ("..f.min.."-"..f.max..")"}
+        data[gi][i]={min=f.min,max=f.max,scale=1,unit=""}
     end
 end
+-- Shorten only the longest captions, leaving the firmware keys unchanged.
+local captions = {
+    gps_hold_baro_drift_tau_s="GPS alt tau (0=off)",
+    gps_hold_max_horz_slew_velocity_x10="Max horz slew vel",
+    gps_hold_max_vert_slew_velocity_x10="Max vert slew vel",
+    gps_hold_min_vert_slew_velocity_x_10="Min vert slew vel",
+    gps_hold_rotor_radius_mm="Effective rotor radius",
+}
 local function field(gi,i)
     local f=api.groups[gi].fields[i]
     y=y+line
-    fields[#fields+1]={t=f.title,x=x,y=y,sp=x+template.listSpacing.field,w=78,data=data[gi][i],readOnly=true}
+    fields[#fields+1]={t=captions[f.key] or f.title,x=x,y=y,sp=valueX,w=valueW,data=data[gi][i],readOnly=true}
+    local unit=f.unit or ""
+    local suffix=(unit~="" and unit.." " or "").."("..f.min.."-"..f.max..")"
+    labels[#labels+1]={t=suffix,x=suffixX,y=y,bold=false}
 
 end
 local sections={"Mode & Activation","Sensor Fusion","Position & Velocity Gains","Motion Limits","Collective & Recovery","Throttle Settings"}
 for _,section in ipairs(sections) do
     heading(section)
-    local order={"braking_accel_max_x10","braking_accel_min_x10","braking_jerk_x10","slew_accel_x10","slew_accel_time_x10","slew_accel_jerk_x10","slew_decel_x10","slew_decel_time_x10","slew_decel_jerk_x10"}
+    local order={"braking_accel_max_x10","braking_accel_min_x10","braking_jerk_x10","slew_horz_accel_x10","slew_horz_accel_time_x10","slew_horz_accel_jerk_x10","slew_horz_decel_x10","slew_horz_decel_time_x10","slew_horz_decel_jerk_x10","slew_vert_accel_x10","slew_vert_accel_time_x10","slew_vert_accel_jerk_x10","slew_vert_decel_x10","slew_vert_decel_time_x10","slew_vert_decel_jerk_x10"}
     local shown={}
     if section=="Motion Limits" then
         for _,key in ipairs(order) do
@@ -57,7 +77,7 @@ function page:read()
     local function fail()
         if token~=generation then return end
         for _,group in ipairs(data) do for _,d in ipairs(group) do d.value=nil end end
-        finish("Need GPS Hold v0.7 / link",false)
+        finish("Need GPS Hold v0.9 / link",false)
     end
     local function nextGroup(gi)
         if token~=generation then return end

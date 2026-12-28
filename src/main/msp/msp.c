@@ -1363,7 +1363,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
     case MSP2_GET_GPS_HOLD_CONFIG:
         sbufWriteU8(dst, 'G');
         sbufWriteU8(dst, 'H');
-        sbufWriteU8(dst, 7);
+        sbufWriteU8(dst, 9);
         sbufWriteU8(dst, gpsHoldConfig()->active);
         sbufWriteU8(dst, gpsHoldConfig()->upright_only);
         sbufWriteU8(dst, gpsHoldConfig()->vertical_only);
@@ -1383,15 +1383,15 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, gpsHoldConfig()->vel_z_kd);
         sbufWriteU16(dst, gpsHoldConfig()->braking_accel_max_x10);
         sbufWriteU16(dst, gpsHoldConfig()->braking_accel_min_x10);
-        sbufWriteU16(dst, gpsHoldConfig()->slew_accel_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_horz_accel_x10);
         sbufWriteU32(dst, gpsHoldConfig()->braking_jerk_x10);
         sbufWriteU16(dst, gpsHoldConfig()->braking_time_ms);
         sbufWriteU16(dst, gpsHoldConfig()->brake_exit_velocity_x_10);
         sbufWriteU16(dst, gpsHoldConfig()->settle_ms);
-        sbufWriteU16(dst, gpsHoldConfig()->max_angular_rate);
-        sbufWriteU16(dst, gpsHoldConfig()->max_angular_accel);
-        sbufWriteU16(dst, gpsHoldConfig()->max_horz_slew_velocity);
-        sbufWriteU16(dst, gpsHoldConfig()->max_vert_slew_velocity);
+        sbufWriteU16(dst, gpsHoldConfig()->max_angular_rate_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->max_angular_accel_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->max_horz_slew_velocity_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->max_vert_slew_velocity_x10);
         sbufWriteU16(dst, gpsHoldConfig()->min_vert_slew_velocity_x_10);
         sbufWriteU16(dst, gpsHoldConfig()->hover_pitch_x_10);
         sbufWriteU16(dst, gpsHoldConfig()->align_collective_start_deg);
@@ -1401,16 +1401,22 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, gpsHoldConfig()->cyclic_deadband_pct);
         sbufWriteU16(dst, gpsHoldConfig()->d_filter_ms);
         sbufWriteU16(dst, gpsHoldConfig()->tilt_low_deg);
-        sbufWriteU16(dst, gpsHoldConfig()->tilt_low_speed);
-        sbufWriteU16(dst, gpsHoldConfig()->tilt_high_speed);
+        sbufWriteU32(dst, gpsHoldConfig()->tilt_low_speed_x10);
+        sbufWriteU32(dst, gpsHoldConfig()->tilt_high_speed_x10);
         sbufWriteU16(dst, gpsHoldConfig()->airflow_comp_pct);
         sbufWriteU16(dst, gpsHoldConfig()->rotor_radius_mm);
-        sbufWriteU16(dst, gpsHoldConfig()->slew_decel_x10);
-        sbufWriteU16(dst, gpsHoldConfig()->slew_accel_time_x10);
-        sbufWriteU16(dst, gpsHoldConfig()->slew_decel_time_x10);
-        sbufWriteU16(dst, gpsHoldConfig()->slew_accel_jerk_x10);
-        sbufWriteU16(dst, gpsHoldConfig()->slew_decel_jerk_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_horz_decel_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_horz_accel_time_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_horz_decel_time_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_horz_accel_jerk_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_horz_decel_jerk_x10);
         sbufWriteU16(dst, gpsHoldConfig()->accel_ff_pct);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_vert_accel_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_vert_decel_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_vert_accel_time_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_vert_decel_time_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_vert_accel_jerk_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_vert_decel_jerk_x10);
         sbufWriteU8(dst, motorConfig()->dshotThrottleDeadband);
         sbufWriteU8(dst, armingConfig()->throttle_threshold);
         break;
@@ -3958,8 +3964,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
 
 #ifdef USE_GPS_HOLD
     case MSP2_COMMIT_GPS_HOLD_CONFIG: {
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=97 ||
-            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=7)
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=113 ||
+            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=9)
             return MSP_RESULT_ERROR;
         gpsHoldConfig_t c=*gpsHoldConfig();
         c.active=sbufReadU8(src);
@@ -3981,15 +3987,15 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         c.vel_z_kd=sbufReadU16(src);
         c.braking_accel_max_x10=sbufReadU16(src);
         c.braking_accel_min_x10=sbufReadU16(src);
-        c.slew_accel_x10=sbufReadU16(src);
+        c.slew_horz_accel_x10=sbufReadU16(src);
         c.braking_jerk_x10=sbufReadU32(src);
         c.braking_time_ms=sbufReadU16(src);
         c.brake_exit_velocity_x_10=sbufReadU16(src);
         c.settle_ms=sbufReadU16(src);
-        c.max_angular_rate=sbufReadU16(src);
-        c.max_angular_accel=sbufReadU16(src);
-        c.max_horz_slew_velocity=sbufReadU16(src);
-        c.max_vert_slew_velocity=sbufReadU16(src);
+        c.max_angular_rate_x10=sbufReadU16(src);
+        c.max_angular_accel_x10=sbufReadU16(src);
+        c.max_horz_slew_velocity_x10=sbufReadU16(src);
+        c.max_vert_slew_velocity_x10=sbufReadU16(src);
         c.min_vert_slew_velocity_x_10=sbufReadU16(src);
         c.hover_pitch_x_10=sbufReadU16(src);
         c.align_collective_start_deg=sbufReadU16(src);
@@ -3999,16 +4005,22 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         c.cyclic_deadband_pct=sbufReadU16(src);
         c.d_filter_ms=sbufReadU16(src);
         c.tilt_low_deg=sbufReadU16(src);
-        c.tilt_low_speed=sbufReadU16(src);
-        c.tilt_high_speed=sbufReadU16(src);
+        c.tilt_low_speed_x10=sbufReadU32(src);
+        c.tilt_high_speed_x10=sbufReadU32(src);
         c.airflow_comp_pct=sbufReadU16(src);
         c.rotor_radius_mm=sbufReadU16(src);
-        c.slew_decel_x10=sbufReadU16(src);
-        c.slew_accel_time_x10=sbufReadU16(src);
-        c.slew_decel_time_x10=sbufReadU16(src);
-        c.slew_accel_jerk_x10=sbufReadU16(src);
-        c.slew_decel_jerk_x10=sbufReadU16(src);
+        c.slew_horz_decel_x10=sbufReadU16(src);
+        c.slew_horz_accel_time_x10=sbufReadU16(src);
+        c.slew_horz_decel_time_x10=sbufReadU16(src);
+        c.slew_horz_accel_jerk_x10=sbufReadU16(src);
+        c.slew_horz_decel_jerk_x10=sbufReadU16(src);
         c.accel_ff_pct=sbufReadU16(src);
+        c.slew_vert_accel_x10=sbufReadU16(src);
+        c.slew_vert_decel_x10=sbufReadU16(src);
+        c.slew_vert_accel_time_x10=sbufReadU16(src);
+        c.slew_vert_decel_time_x10=sbufReadU16(src);
+        c.slew_vert_accel_jerk_x10=sbufReadU16(src);
+        c.slew_vert_decel_jerk_x10=sbufReadU16(src);
         const uint8_t dshot=sbufReadU8(src),arming=sbufReadU8(src);
         if (!gpsHoldConfigValid(&c,MAX_AUX_CHANNEL_COUNT) || dshot>200 || arming>100 ||
             sbufBytesRemaining(src)!=0 || ARMING_FLAG(ARMED)) return MSP_RESULT_ERROR;

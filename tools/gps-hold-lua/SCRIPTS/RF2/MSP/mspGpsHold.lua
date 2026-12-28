@@ -1,4 +1,4 @@
--- GPL-3.0-or-later. GPS Hold v0.7 atomic configuration; raw CLI integers.
+-- GPL-3.0-or-later. GPS Hold v0.9 atomic configuration; raw CLI integers.
 local native={cmd=0x4F0A,fields={
     {key="gps_hold_active",kind="U8",min=0,max=1,default=0,title="Flight authority (0/1)",scale=1,unit="",section="Mode & Activation"},
     {key="gps_hold_upright_only",kind="U8",min=0,max=1,default=1,title="Upright only (0/1)",scale=1,unit="",section="Mode & Activation"},
@@ -19,15 +19,15 @@ local native={cmd=0x4F0A,fields={
     {key="gps_hold_vel_z_kd",kind="U16",min=0,max=1000,default=0,title="Vertical Kd",scale=1,unit="",section="Position & Velocity Gains"},
     {key="gps_hold_braking_accel_max_x10",kind="U16",min=10,max=1000,default=100,title="Max braking accel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
     {key="gps_hold_braking_accel_min_x10",kind="U16",min=0,max=1000,default=20,title="Min braking accel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
-    {key="gps_hold_slew_accel_x10",kind="U16",min=10,max=1000,default=20,title="Max slew accel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
+    {key="gps_hold_slew_horz_accel_x10",kind="U16",min=10,max=1000,default=20,title="Horiz max accel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
     {key="gps_hold_braking_jerk_x10",kind="U32",min=10,max=655350,default=500,title="Braking jerk",scale=1,unit=" m/s^3 x10",section="Motion Limits"},
     {key="gps_hold_braking_time_ms",kind="U16",min=1,max=65535,default=1000,title="Braking T",scale=1,unit=" ms",section="Motion Limits"},
     {key="gps_hold_brake_exit_velocity_x_10",kind="U16",min=1,max=20,default=6,title="Brake exit velocity",scale=1,unit=" m/s x10",section="Motion Limits"},
     {key="gps_hold_settle_ms",kind="U16",min=5,max=3000,default=300,title="Settle time",scale=1,unit=" ms",section="Motion Limits"},
-    {key="gps_hold_max_angular_rate",kind="U16",min=1,max=500,default=300,title="Max angular rate",scale=1,unit=" deg/s",section="Motion Limits"},
-    {key="gps_hold_max_angular_accel",kind="U16",min=1,max=5000,default=1500,title="Max angular accel",scale=1,unit=" deg/s^2",section="Motion Limits"},
-    {key="gps_hold_max_horz_slew_velocity",kind="U16",min=1,max=20,default=7,title="Max horz slew velocity",scale=1,unit=" m/s",section="Motion Limits"},
-    {key="gps_hold_max_vert_slew_velocity",kind="U16",min=0,max=5,default=5,title="Max vert slew velocity",scale=1,unit=" m/s",section="Motion Limits"},
+    {key="gps_hold_max_angular_rate_x10",kind="U16",min=10,max=5000,default=3000,title="Max angular rate",scale=1,unit=" deg/s x10",section="Motion Limits"},
+    {key="gps_hold_max_angular_accel_x10",kind="U16",min=10,max=50000,default=15000,title="Max angular accel",scale=1,unit=" deg/s^2 x10",section="Motion Limits"},
+    {key="gps_hold_max_horz_slew_velocity_x10",kind="U16",min=10,max=200,default=70,title="Max horz slew velocity",scale=1,unit=" m/s x10",section="Motion Limits"},
+    {key="gps_hold_max_vert_slew_velocity_x10",kind="U16",min=0,max=50,default=50,title="Max vert slew velocity",scale=1,unit=" m/s x10",section="Motion Limits"},
     {key="gps_hold_min_vert_slew_velocity_x_10",kind="U16",min=0,max=50,default=3,title="Min vert slew velocity",scale=1,unit=" m/s x10",section="Motion Limits"},
     {key="gps_hold_hover_pitch_x_10",kind="U16",min=1,max=200,default=50,title="Hover collective",scale=1,unit=" deg x10",section="Collective & Recovery"},
     {key="gps_hold_align_collective_start_deg",kind="U16",min=1,max=90,default=45,title="Collective start",scale=1,unit=" deg",section="Collective & Recovery"},
@@ -37,22 +37,28 @@ local native={cmd=0x4F0A,fields={
     {key="gps_hold_cyclic_deadband_pct",kind="U16",min=0,max=25,default=2,title="Cyclic deadband",scale=1,unit=" %",section="Collective & Recovery"},
     {key="gps_hold_d_filter_ms",kind="U16",min=0,max=65535,default=50,title="D feedback tau",scale=1,unit=" ms",section="Position & Velocity Gains"},
     {key="gps_hold_tilt_low_deg",kind="U16",min=0,max=90,default=45,title="Low speed tilt",scale=1,unit=" deg",section="Motion Limits"},
-    {key="gps_hold_tilt_low_speed",kind="U16",min=0,max=65534,default=7,title="Low tilt speed",scale=1,unit=" m/s",section="Motion Limits"},
-    {key="gps_hold_tilt_high_speed",kind="U16",min=1,max=65535,default=13,title="Full tilt speed",scale=1,unit=" m/s",section="Motion Limits"},
+    {key="gps_hold_tilt_low_speed_x10",kind="U32",min=0,max=655340,default=70,title="Low tilt speed",scale=1,unit=" m/s x10",section="Motion Limits"},
+    {key="gps_hold_tilt_high_speed_x10",kind="U32",min=10,max=655350,default=130,title="Full tilt speed",scale=1,unit=" m/s x10",section="Motion Limits"},
     {key="gps_hold_airflow_comp_pct",kind="U16",min=0,max=100,default=100,title="Airflow compensation",scale=1,unit=" %",section="Collective & Recovery"},
     {key="gps_hold_rotor_radius_mm",kind="U16",min=1,max=65535,default=250,title="Effective rotor radius",scale=1,unit=" mm",section="Collective & Recovery"},
-    {key="gps_hold_slew_decel_x10",kind="U16",min=0,max=1000,default=20,title="Max slew decel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
-    {key="gps_hold_slew_accel_time_x10",kind="U16",min=0,max=1000,default=30,title="Slew accel time",scale=1,unit=" s x10",section="Motion Limits"},
-    {key="gps_hold_slew_decel_time_x10",kind="U16",min=0,max=1000,default=10,title="Slew decel time",scale=1,unit=" s x10",section="Motion Limits"},
-    {key="gps_hold_slew_accel_jerk_x10",kind="U16",min=0,max=1000,default=25,title="Slew accel jerk",scale=1,unit=" m/s^3 x10",section="Motion Limits"},
-    {key="gps_hold_slew_decel_jerk_x10",kind="U16",min=0,max=1000,default=25,title="Slew decel jerk",scale=1,unit=" m/s^3 x10",section="Motion Limits"},
+    {key="gps_hold_slew_horz_decel_x10",kind="U16",min=0,max=1000,default=20,title="Horiz max decel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
+    {key="gps_hold_slew_horz_accel_time_x10",kind="U16",min=0,max=1000,default=30,title="Horiz accel time",scale=1,unit=" s x10",section="Motion Limits"},
+    {key="gps_hold_slew_horz_decel_time_x10",kind="U16",min=0,max=1000,default=10,title="Horiz decel time",scale=1,unit=" s x10",section="Motion Limits"},
+    {key="gps_hold_slew_horz_accel_jerk_x10",kind="U16",min=0,max=1000,default=25,title="Horiz accel jerk",scale=1,unit=" m/s^3 x10",section="Motion Limits"},
+    {key="gps_hold_slew_horz_decel_jerk_x10",kind="U16",min=0,max=1000,default=25,title="Horiz decel jerk",scale=1,unit=" m/s^3 x10",section="Motion Limits"},
     {key="gps_hold_accel_ff_pct",kind="U16",min=0,max=1000,default=100,title="Accel feedforward",scale=1,unit=" %",section="Position & Velocity Gains"},
+    {key="gps_hold_slew_vert_accel_x10",kind="U16",min=0,max=1000,default=30,title="Vert max accel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
+    {key="gps_hold_slew_vert_decel_x10",kind="U16",min=0,max=1000,default=50,title="Vert max decel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
+    {key="gps_hold_slew_vert_accel_time_x10",kind="U16",min=0,max=1000,default=10,title="Vert accel time",scale=1,unit=" s x10",section="Motion Limits"},
+    {key="gps_hold_slew_vert_decel_time_x10",kind="U16",min=0,max=1000,default=5,title="Vert decel time",scale=1,unit=" s x10",section="Motion Limits"},
+    {key="gps_hold_slew_vert_accel_jerk_x10",kind="U16",min=0,max=1000,default=50,title="Vert accel jerk",scale=1,unit=" m/s^3 x10",section="Motion Limits"},
+    {key="gps_hold_slew_vert_decel_jerk_x10",kind="U16",min=0,max=1000,default=100,title="Vert decel jerk",scale=1,unit=" m/s^3 x10",section="Motion Limits"},
     {key="dshot_throttle_deadband",kind="U8",min=0,max=200,default=0,title="DShot deadband",scale=1,unit=" % x10",section="Throttle Settings"},
     {key="arming_throttle_threshold",kind="U8",min=0,max=100,default=0,title="Arming threshold",scale=1,unit=" % x10",section="Throttle Settings"},
 }}
 local groups={native}
 local function encode(g,values)
-    local bytes={71,72,7}
+    local bytes={71,72,9}
     local v={}
     for i,f in ipairs(g.fields) do
         local x=values[i]
@@ -69,12 +75,12 @@ local function encode(g,values)
     if v.gps_hold_aux_min_us>=v.gps_hold_aux_max_us
        or v.gps_hold_align_collective_full_deg>=v.gps_hold_align_collective_start_deg
        or v.gps_hold_braking_accel_min_x10>v.gps_hold_braking_accel_max_x10
-       or v.gps_hold_tilt_low_speed>=v.gps_hold_tilt_high_speed
-       or (v.gps_hold_max_vert_slew_velocity>0 and v.gps_hold_min_vert_slew_velocity_x_10>10*v.gps_hold_max_vert_slew_velocity) then return nil end
+       or v.gps_hold_tilt_low_speed_x10>=v.gps_hold_tilt_high_speed_x10
+       or (v.gps_hold_max_vert_slew_velocity_x10>0 and v.gps_hold_min_vert_slew_velocity_x_10>v.gps_hold_max_vert_slew_velocity_x10) then return nil end
     return bytes
 end
 local function decode(g,bytes)
-    if type(bytes)~="table" or #bytes~=97 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=7 then return nil end
+    if type(bytes)~="table" or #bytes~=113 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=9 then return nil end
     local v,p={},4
     for i,f in ipairs(g.fields) do
         local x=bytes[p];p=p+1
@@ -112,7 +118,7 @@ local function disarmed(ok,fail)
 end
 local function commit(values,ok,fail)
     local payload=encode(native,values[1])
-    if not payload or #payload~=97 then fail();return end
+    if not payload or #payload~=113 then fail();return end
     request(0x4F0B,payload,{},function()
         if rf2.runningInSimulator then simulated=values[1] end
         ok()

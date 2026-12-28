@@ -388,6 +388,12 @@ bool loadEEPROM(void)
             // config from EEPROM is available, use it to initialize PG. pgLoad will handle version mismatch
             const unsigned savedSize = rec->size - offsetof(configRecord_t, pg);
 #ifdef USE_GPS_HOLD
+            if (pgN(reg)==PG_GPS_HOLD && rec->version==3) {
+                pgReset(reg);
+                if (!gpsHoldMigrateV3(gpsHoldConfigMutable(),rec->pg,savedSize,MAX_AUX_CHANNEL_COUNT)) success=false;
+                *reg->fnv_hash=0;
+                continue;
+            }
             if (pgN(reg)==PG_GPS_HOLD && rec->version==2) {
                 pgReset(reg);
                 if (!gpsHoldMigrateV2(gpsHoldConfigMutable(),rec->pg,savedSize,MAX_AUX_CHANNEL_COUNT)) success=false;

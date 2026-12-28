@@ -1,11 +1,11 @@
-// GPL-3.0-or-later. Host regression tests for v0.7 trajectory and recovery.
+// GPL-3.0-or-later. Host regression tests for v0.9 trajectory and recovery.
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include "flight/gps_hold_controller.h"
 static h3cConfig_t config(void) {
     return (h3cConfig_t){.kpPos=1,.kp=2,.ki=.6f,.kd=.26f,.kpZ=1.5f,.kiZ=1.96f,
-        .brakingAccel=10,.brakingMin=2,.brakingTime=1,.slewAccel=2,.jerk=50,.slewDecel=2,.slewAccelTime=3,.slewDecelTime=1,.slewAccelJerk=2.5f,.slewDecelJerk=2.5f,.accelFF=1,
+        .brakingAccel=10,.brakingMin=2,.brakingTime=1,.slewAccel=2,.jerk=50,.slewDecel=2,.slewAccelTime=3,.slewDecelTime=1,.slewAccelJerk=2.5f,.slewDecelJerk=2.5f,.accelFF=1,.slewAccelZ=3,.slewDecelZ=5,.slewAccelTimeZ=1,.slewDecelTimeZ=.5f,.slewAccelJerkZ=5,.slewDecelJerkZ=10,
         .rate=300,.angularAccel=1500,.alignStart=45,.alignFull=15,.exitSpeed=.6f,.settle=.3f,
         .blend=.2f,.hoverPitch=5,.pitchMin=-14,.pitchMax=14,.maxXY=7.0f,.maxZ=5,
         .minZ=.3f,.deadbandXY=.02f,.deadbandZ=3,.dFilter=.05f,.tiltLow=45,.tiltLowSpeed=7,.tiltHighSpeed=13,.airflowComp=1,.rotorRadius=.25f,.uprightOnly=true};
@@ -19,8 +19,13 @@ static void step(h3cState_t *s,h3cConfig_t *c,h3cInput_t *i) {
     float previous[3]; for(unsigned j=0;j<3;j++) previous[j]=s->targetAccel[j];
     assert(h3cStep(s,c,i));assert(s->valid);
     float da[3]; for(unsigned j=0;j<3;j++) da[j]=s->targetAccel[j]-previous[j];
-    assert(magnitude(da)<=c->jerk*i->dt+.001f);
-    assert(magnitude(s->targetAccel)<=fmaxf(s->accelLimit,magnitude(previous))+.005f);
+    if(s->trajectorySplit) {
+        assert(hypotf(da[0],da[1])<=s->trajectoryJerkGroup[0]*i->dt+.001f);
+        assert(fabsf(da[2])<=s->trajectoryJerkGroup[1]*i->dt+.001f);
+    } else {
+        assert(magnitude(da)<=c->jerk*i->dt+.001f);
+        assert(magnitude(s->targetAccel)<=fmaxf(s->accelLimit,magnitude(previous))+.005f);
+    }
     assert(s->pitch>=c->pitchMin && s->pitch<=c->pitchMax);
 }
 int main(void) {
@@ -33,9 +38,9 @@ int main(void) {
     assert(fabsf(s.pitch-5)<.01f);
     // Slew target acceleration, not PID output, is capped.
     i.cyclic[0]=1;i.pitch=10;step(&s,&c,&i);
-    assert(s.mode==H3C_SLEW && s.accelLimit==2);
+    assert(s.mode==H3C_SLEW && s.accelLimit==3);
     i.cyclic[0]=0;i.pitch=5;i.v[0]=2;step(&s,&c,&i);
-    assert(s.established && s.accelLimit==2 && s.mode==H3C_BRAKE);
+    assert(s.established && s.accelLimit==5 && s.mode==H3C_BRAKE);
     assert(s.target[0]>0); // predictive endpoint, not position at final settling
     // Start at measured velocity, use norm-based acceleration target.
     i=upright();i.v[0]=3;i.v[2]=4;h3cReset(&s);
@@ -137,6 +142,6 @@ int main(void) {
     s.integral[0]=100;step(&s,&c,&i);assert(s.tiltLimit==45 && s.axisTarget[2]>.70f && (s.limitFlags&H3C_LIMIT_TILT));
     // Upright entry cannot latch inverted, even when force points sideways.
     c.uprightOnly=false;i=upright();i.v[0]=20;h3cReset(&s);step(&s,&c,&i);assert(s.sign==1);
-    puts("GPS Hold v0.7 trajectory, slew, neutral, recovery, jerk, axis hold and anti-windup checks passed");
+    puts("GPS Hold v0.9 trajectory, slew, neutral, recovery, jerk, axis hold and anti-windup checks passed");
 }
 

@@ -1,4 +1,4 @@
-// GPL-3.0-or-later. GPS Hold v0.7 settings; integer CLI storage, SI controller internals.
+// GPL-3.0-or-later. GPS Hold v0.9 settings; integer CLI storage, SI controller internals.
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
@@ -26,14 +26,14 @@ typedef struct {
     uint16_t vel_z_kd;
     uint16_t braking_accel_max_x10;
     uint16_t braking_accel_min_x10;
-    uint16_t slew_accel_x10;
+    uint16_t slew_horz_accel_x10;
     uint16_t braking_time_ms;
     uint16_t brake_exit_velocity_x_10;
     uint16_t settle_ms;
-    uint16_t max_angular_rate;
-    uint16_t max_angular_accel;
-    uint16_t max_horz_slew_velocity;
-    uint16_t max_vert_slew_velocity;
+    uint16_t max_angular_rate_x10;
+    uint16_t max_angular_accel_x10;
+    uint16_t max_horz_slew_velocity_x10;
+    uint16_t max_vert_slew_velocity_x10;
     uint16_t min_vert_slew_velocity_x_10;
     uint16_t hover_pitch_x_10;
     uint16_t align_collective_start_deg;
@@ -44,16 +44,22 @@ typedef struct {
     uint32_t braking_jerk_x10; // tenths of m/s^3
     uint16_t d_filter_ms;
     uint16_t tilt_low_deg;
-    uint16_t tilt_low_speed;
-    uint16_t tilt_high_speed;
+    uint32_t tilt_low_speed_x10;
+    uint32_t tilt_high_speed_x10;
     uint16_t airflow_comp_pct;
     uint16_t rotor_radius_mm;
-    uint16_t slew_decel_x10;
-    uint16_t slew_accel_time_x10;
-    uint16_t slew_decel_time_x10;
-    uint16_t slew_accel_jerk_x10;
-    uint16_t slew_decel_jerk_x10;
+    uint16_t slew_horz_decel_x10;
+    uint16_t slew_horz_accel_time_x10;
+    uint16_t slew_horz_decel_time_x10;
+    uint16_t slew_horz_accel_jerk_x10;
+    uint16_t slew_horz_decel_jerk_x10;
     uint16_t accel_ff_pct;
+    uint16_t slew_vert_accel_x10;
+    uint16_t slew_vert_decel_x10;
+    uint16_t slew_vert_accel_time_x10;
+    uint16_t slew_vert_decel_time_x10;
+    uint16_t slew_vert_accel_jerk_x10;
+    uint16_t slew_vert_decel_jerk_x10;
 } gpsHoldConfig_t;
 #ifndef GPS_HOLD_CONFIG_HOST_TEST
 PG_DECLARE(gpsHoldConfig_t, gpsHoldConfig);
@@ -87,20 +93,20 @@ static inline bool gpsHoldConfigValid(const gpsHoldConfig_t *c, unsigned maxAux)
         c->braking_accel_max_x10>=10 &&
         c->braking_accel_max_x10<=1000 &&
         c->braking_accel_min_x10<=1000 &&
-        c->slew_accel_x10>=10 &&
-        c->slew_accel_x10<=1000 &&
+        c->slew_horz_accel_x10>=10 &&
+        c->slew_horz_accel_x10<=1000 &&
         c->braking_time_ms>=1 &&
         c->brake_exit_velocity_x_10>=1 &&
         c->brake_exit_velocity_x_10<=20 &&
         c->settle_ms>=5 &&
         c->settle_ms<=3000 &&
-        c->max_angular_rate>=1 &&
-        c->max_angular_rate<=500 &&
-        c->max_angular_accel>=1 &&
-        c->max_angular_accel<=5000 &&
-        c->max_horz_slew_velocity>=1 &&
-        c->max_horz_slew_velocity<=20 &&
-        c->max_vert_slew_velocity<=5 &&
+        c->max_angular_rate_x10>=10 &&
+        c->max_angular_rate_x10<=5000 &&
+        c->max_angular_accel_x10>=10 &&
+        c->max_angular_accel_x10<=50000 &&
+        c->max_horz_slew_velocity_x10>=10 &&
+        c->max_horz_slew_velocity_x10<=200 &&
+        c->max_vert_slew_velocity_x10<=50 &&
         c->min_vert_slew_velocity_x_10<=50 &&
         c->hover_pitch_x_10>=1 &&
         c->hover_pitch_x_10<=200 &&
@@ -112,19 +118,26 @@ static inline bool gpsHoldConfigValid(const gpsHoldConfig_t *c, unsigned maxAux)
         c->collective_deadband_x_10<=50 &&
         c->cyclic_deadband_pct<=25 &&
         c->braking_jerk_x10>=10 && c->braking_jerk_x10<=655350 &&
-        c->slew_decel_x10<=1000 &&
-        c->slew_accel_time_x10<=1000 &&
-        c->slew_decel_time_x10<=1000 &&
-        c->slew_accel_jerk_x10<=1000 &&
-        c->slew_decel_jerk_x10<=1000 &&
+        c->slew_horz_decel_x10<=1000 &&
+        c->slew_horz_accel_time_x10<=1000 &&
+        c->slew_horz_decel_time_x10<=1000 &&
+        c->slew_horz_accel_jerk_x10<=1000 &&
+        c->slew_horz_decel_jerk_x10<=1000 &&
         c->accel_ff_pct<=1000 &&
+        c->slew_vert_accel_x10<=1000 &&
+        c->slew_vert_decel_x10<=1000 &&
+        c->slew_vert_accel_time_x10<=1000 &&
+        c->slew_vert_decel_time_x10<=1000 &&
+        c->slew_vert_accel_jerk_x10<=1000 &&
+        c->slew_vert_decel_jerk_x10<=1000 &&
 
-        c->tilt_low_deg<=90 && c->tilt_low_speed<c->tilt_high_speed &&
+
+        c->tilt_low_deg<=90 && c->tilt_low_speed_x10<=655340U && c->tilt_high_speed_x10>=10U && c->tilt_high_speed_x10<=655350U && c->tilt_low_speed_x10<c->tilt_high_speed_x10 &&
         c->airflow_comp_pct<=100 && c->rotor_radius_mm>0 &&
         c->aux_min_us<c->aux_max_us &&
         c->braking_accel_min_x10<=c->braking_accel_max_x10 &&
         c->align_collective_full_deg<c->align_collective_start_deg &&
-        (!c->max_vert_slew_velocity || c->min_vert_slew_velocity_x_10<=10U*c->max_vert_slew_velocity);
+        (!c->max_vert_slew_velocity_x10 || c->min_vert_slew_velocity_x_10<=c->max_vert_slew_velocity_x10);
 }
 static inline gpsHoldConfig_t gpsHoldDefaults(void) {
     return (gpsHoldConfig_t){
@@ -147,14 +160,14 @@ static inline gpsHoldConfig_t gpsHoldDefaults(void) {
         .vel_z_kd=0,
         .braking_accel_max_x10=100,
         .braking_accel_min_x10=20,
-        .slew_accel_x10=20,
+        .slew_horz_accel_x10=20,
         .braking_time_ms=1000,
         .brake_exit_velocity_x_10=6,
         .settle_ms=300,
-        .max_angular_rate=300,
-        .max_angular_accel=1500,
-        .max_horz_slew_velocity=7,
-        .max_vert_slew_velocity=5,
+        .max_angular_rate_x10=3000,
+        .max_angular_accel_x10=15000,
+        .max_horz_slew_velocity_x10=70,
+        .max_vert_slew_velocity_x10=50,
         .min_vert_slew_velocity_x_10=3,
         .hover_pitch_x_10=50,
         .align_collective_start_deg=45,
@@ -165,16 +178,23 @@ static inline gpsHoldConfig_t gpsHoldDefaults(void) {
         .braking_jerk_x10=500,
         .d_filter_ms=50,
         .tilt_low_deg=45,
-        .tilt_low_speed=7,
-        .tilt_high_speed=13,
+        .tilt_low_speed_x10=70,
+        .tilt_high_speed_x10=130,
         .airflow_comp_pct=100,
         .rotor_radius_mm=250,
-        .slew_decel_x10=20,
-        .slew_accel_time_x10=30,
-        .slew_decel_time_x10=10,
-        .slew_accel_jerk_x10=25,
-        .slew_decel_jerk_x10=25,
+        .slew_horz_decel_x10=20,
+        .slew_horz_accel_time_x10=30,
+        .slew_horz_decel_time_x10=10,
+        .slew_horz_accel_jerk_x10=25,
+        .slew_horz_decel_jerk_x10=25,
         .accel_ff_pct=100,
+        .slew_vert_accel_x10=30,
+        .slew_vert_decel_x10=50,
+        .slew_vert_accel_time_x10=10,
+        .slew_vert_decel_time_x10=5,
+        .slew_vert_accel_jerk_x10=50,
+        .slew_vert_decel_jerk_x10=100,
+
     };
 }
 

@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include "flight/gps_hold_controller.h"
 #define PI 3.14159265358979323846f
-static h3cConfig_t cfg(void){return (h3cConfig_t){.kpPos=1,.kp=2,.ki=.6f,.kd=.26f,.kpZ=1.5f,.kiZ=1.96f,.brakingAccel=10,.brakingMin=2,.brakingTime=1,.slewAccel=2,.jerk=50,.slewDecel=2,.slewAccelTime=3,.slewDecelTime=1,.slewAccelJerk=2.5f,.slewDecelJerk=2.5f,.accelFF=1,.rate=300,.angularAccel=1500,.alignStart=45,.alignFull=15,.exitSpeed=.6f,.settle=.3f,.blend=.2f,.hoverPitch=5,.pitchMin=-14,.pitchMax=14,.maxXY=7,.maxZ=5,.minZ=.3f,.deadbandXY=.02f,.deadbandZ=3,.dFilter=.05f,.tiltLow=45,.tiltLowSpeed=7,.tiltHighSpeed=13,.airflowComp=1,.rotorRadius=.25f,.uprightOnly=true};}
+static h3cConfig_t cfg(void){return (h3cConfig_t){.kpPos=1,.kp=2,.ki=.6f,.kd=.26f,.kpZ=1.5f,.kiZ=1.96f,.brakingAccel=10,.brakingMin=2,.brakingTime=1,.slewAccel=2,.jerk=50,.slewDecel=2,.slewAccelTime=3,.slewDecelTime=1,.slewAccelJerk=2.5f,.slewDecelJerk=2.5f,.accelFF=1,.slewAccelZ=3,.slewDecelZ=5,.slewAccelTimeZ=1,.slewDecelTimeZ=.5f,.slewAccelJerkZ=5,.slewDecelJerkZ=10,.rate=300,.angularAccel=1500,.alignStart=45,.alignFull=15,.exitSpeed=.6f,.settle=.3f,.blend=.2f,.hoverPitch=5,.pitchMin=-14,.pitchMax=14,.maxXY=7,.maxZ=5,.minZ=.3f,.deadbandXY=.02f,.deadbandZ=3,.dFilter=.05f,.tiltLow=45,.tiltLowSpeed=7,.tiltHighSpeed=13,.airflowComp=1,.rotorRadius=.25f,.uprightOnly=true};}
 int main(void) {
  for(int trial=0;trial<3;trial++){
  h3cConfig_t c=cfg(); h3cInput_t i={.request=true,.valid=true,.dt=.005f,.pitch=5,.appliedPitch=5,.captureSampleValid=true,.rpm=2300};h3cState_t s;h3cReset(&s);

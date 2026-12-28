@@ -22,16 +22,16 @@ int main(void) {
         .cyclic_deadband_pct=2,.jerk=65535,.d_filter_ms=50,.tilt_low_deg=45,.tilt_low_speed=7,.tilt_high_speed=13,
         .airflow_comp_pct=100,.rotor_radius_mm=300};
     assert(gpsHoldMigrateV2(&c,&v6,sizeof(v6),13));
-    assert(c.slew_accel_x10==10 && c.braking_jerk_x10==655350 && c.hover_pitch_x_10==55);
-    assert(c.slew_decel_x10==20 && c.slew_accel_time_x10==30 && c.accel_ff_pct==100);
+    assert(c.slew_horz_accel_x10==10 && c.braking_jerk_x10==655350 && c.hover_pitch_x_10==55);
+    assert(c.slew_horz_decel_x10==20 && c.slew_horz_accel_time_x10==30 && c.accel_ff_pct==100);
     assert(gpsHoldMigrateV2(&c,&v6,offsetof(gpsHoldV2Config_t,jerk),13));
     assert(c.braking_jerk_x10==500 && c.rotor_radius_mm==250);
     assert(gpsHoldMigrateV2(&c,&v6,offsetof(gpsHoldV2Config_t,d_filter_ms),13));
     assert(c.braking_jerk_x10==655350 && c.d_filter_ms==50);
     assert(gpsHoldMigrateV03(&c,&h,sizeof h,&v,sizeof v,13));
     assert(c.active==1 && c.aux_channel==7 && c.declination_deg==-7 && c.hover_pitch_x_10==55);
-    assert(c.braking_accel_max_x10==100 && c.braking_accel_min_x10==20 && c.slew_accel_x10==30 && c.brake_exit_velocity_x_10==6);
-    assert(c.max_horz_slew_velocity==7 && c.max_vert_slew_velocity==5 && c.min_vert_slew_velocity_x_10==3);
+    assert(c.braking_accel_max_x10==100 && c.braking_accel_min_x10==20 && c.slew_horz_accel_x10==30 && c.brake_exit_velocity_x_10==6);
+    assert(c.max_horz_slew_velocity_x10==65 && c.max_vert_slew_velocity_x10==50 && c.min_vert_slew_velocity_x_10==3);
     assert(c.vel_ki==10 && c.braking_jerk_x10==500);
     assert(c.vel_z_kp==588 && c.collective_deadband_x_10==30);
     h.old_brake_exit_speed=45;h.old_braking_accel_max=10000;
@@ -39,5 +39,62 @@ int main(void) {
     assert(c.brake_exit_velocity_x_10==5 && c.braking_accel_max_x10==1000);
     assert(!gpsHoldMigrateV03(&c,&h,sizeof h-1,&v,sizeof v,13));
     h.aux=14;assert(!gpsHoldMigrateV03(&c,&h,sizeof h,&v,sizeof v,13));
-    printf("GPS Hold migration passed (v0.3 PG sizes: %zu, %zu; v0.7: %zu)\n",sizeof h,sizeof v,sizeof c);
+    gpsHoldV3Config_t v8={
+        .active=0,
+        .upright_only=1,
+        .vertical_only=0,
+        .aux_channel=0,
+        .aux_min_us=1700,
+        .aux_max_us=2100,
+        .min_rpm=1000,
+        .sensor_delay_ms=200,
+        .declination_deg=0,
+        .baro_drift_tau_s=0,
+        .pos_kp=100,
+        .vel_kp=200,
+        .vel_ki=60,
+        .vel_kd=26,
+        .vel_z_kp=150,
+        .vel_z_ki=196,
+        .vel_z_kd=0,
+        .braking_accel_max_x10=100,
+        .braking_accel_min_x10=20,
+        .slew_accel_x10=20,
+        .braking_time_ms=1000,
+        .brake_exit_velocity_x_10=6,
+        .settle_ms=300,
+        .max_angular_rate=300,
+        .max_angular_accel=1500,
+        .max_horz_slew_velocity=7,
+        .max_vert_slew_velocity=5,
+        .min_vert_slew_velocity_x_10=3,
+        .hover_pitch_x_10=50,
+        .align_collective_start_deg=45,
+        .align_collective_full_deg=15,
+        .engage_ms=200,
+        .collective_deadband_x_10=30,
+        .cyclic_deadband_pct=2,
+        .braking_jerk_x10=500,
+        .d_filter_ms=50,
+        .tilt_low_deg=45,
+        .tilt_low_speed=7,
+        .tilt_high_speed=13,
+        .airflow_comp_pct=100,
+        .rotor_radius_mm=250,
+        .slew_decel_x10=20,
+        .slew_accel_time_x10=30,
+        .slew_decel_time_x10=10,
+        .slew_accel_jerk_x10=25,
+        .slew_decel_jerk_x10=25,
+        .accel_ff_pct=100,
+    };
+    assert(sizeof(v8)==92);
+    v8.active=1;v8.aux_channel=7;v8.slew_decel_x10=50;v8.slew_accel_time_x10=10;
+    v8.tilt_high_speed=65535;v8.max_angular_accel=5000;
+    assert(gpsHoldMigrateV3(&c,&v8,sizeof(v8),13));
+    assert(c.active==1 && c.aux_channel==7 && c.slew_horz_decel_x10==50 && c.slew_horz_accel_time_x10==10);
+    assert(c.slew_vert_accel_x10==30 && c.slew_vert_decel_x10==50 && c.slew_vert_decel_time_x10==5);
+    assert(c.tilt_high_speed_x10==655350U && c.max_angular_accel_x10==50000);
+    assert(c.max_horz_slew_velocity_x10==70 && c.max_vert_slew_velocity_x10==50);
+    printf("GPS Hold migration passed (v0.3 PG sizes: %zu, %zu; v0.9: %zu)\n",sizeof h,sizeof v,sizeof c);
 }
