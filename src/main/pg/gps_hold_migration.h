@@ -86,9 +86,9 @@ static inline bool gpsHoldMigrateV03(gpsHoldConfig_t *result, const void *native
     c.vel_z_kp=h.old_vel_z_kp;
     c.vel_z_ki=h.old_vel_z_ki;
     c.vel_z_kd=h.old_vel_z_kd;
-    c.braking_accel_max=(h.old_braking_accel_max+50U)/100U;
-    c.braking_accel_min=(h.old_braking_accel_min+50U)/100U;
-    c.slew_accel=(h.old_slew_accel+50U)/100U;
+    c.braking_accel_max_x10=(h.old_braking_accel_max+5U)/10U;
+    c.braking_accel_min_x10=(h.old_braking_accel_min+5U)/10U;
+    c.slew_accel_x10=(h.old_slew_accel+5U)/10U;
     c.braking_time_ms=h.old_braking_time_ms;
     c.settle_ms=h.old_settle_ms;
     c.max_angular_rate=h.old_max_angular_rate;
@@ -106,8 +106,8 @@ static inline bool gpsHoldMigrateV03(gpsHoldConfig_t *result, const void *native
     c.max_horz_slew_velocity=(h.slew_max_speed_x10+5U)/10U;
     c.brake_exit_velocity_x_10=h.old_brake_exit_speed==30 ? 6 : (h.old_brake_exit_speed+5U)/10U;
     // Rounding nonzero legacy values to whole units must not turn them off.
-    if (!c.braking_accel_max && h.old_braking_accel_max) c.braking_accel_max=1;
-    if (!c.slew_accel && h.old_slew_accel) c.slew_accel=1;
+    if (!c.braking_accel_max_x10 && h.old_braking_accel_max) c.braking_accel_max_x10=10;
+    if (!c.slew_accel_x10 && h.old_slew_accel) c.slew_accel_x10=10;
     if (!c.brake_exit_velocity_x_10 && h.old_brake_exit_speed) c.brake_exit_velocity_x_10=1;
     if (vertical && verticalSize == sizeof(gpsHoldV03Vertical_t)) {
         gpsHoldV03Vertical_t v; memcpy(&v,vertical,sizeof(v));
@@ -120,4 +120,141 @@ static inline bool gpsHoldMigrateV03(gpsHoldConfig_t *result, const void *native
     if (!gpsHoldConfigValid(&c,maxAux)) return false;
     *result=c;
     return true;
+}
+
+
+typedef struct {
+    uint8_t active;
+    uint8_t upright_only;
+    uint8_t vertical_only;
+    uint8_t aux_channel;
+    uint16_t aux_min_us;
+    uint16_t aux_max_us;
+    uint16_t min_rpm;
+    uint16_t sensor_delay_ms;
+    int16_t declination_deg;
+    uint16_t baro_drift_tau_s;
+    uint16_t pos_kp;
+    uint16_t vel_kp;
+    uint16_t vel_ki;
+    uint16_t vel_kd;
+    uint16_t vel_z_kp;
+    uint16_t vel_z_ki;
+    uint16_t vel_z_kd;
+    uint16_t braking_accel_max;
+    uint16_t braking_accel_min;
+    uint16_t slew_accel;
+    uint16_t braking_time_ms;
+    uint16_t brake_exit_velocity_x_10;
+    uint16_t settle_ms;
+    uint16_t max_angular_rate;
+    uint16_t max_angular_accel;
+    uint16_t max_horz_slew_velocity;
+    uint16_t max_vert_slew_velocity;
+    uint16_t min_vert_slew_velocity_x_10;
+    uint16_t hover_pitch_x_10;
+    uint16_t align_collective_start_deg;
+    uint16_t align_collective_full_deg;
+    uint16_t engage_ms;
+    uint16_t collective_deadband_x_10;
+    uint16_t cyclic_deadband_pct;
+    uint16_t jerk; // m/s^3; appended, preserving v0.4 PG v2 prefix
+    uint16_t d_filter_ms;
+    uint16_t tilt_low_deg;
+    uint16_t tilt_low_speed;
+    uint16_t tilt_high_speed;
+    uint16_t airflow_comp_pct;
+    uint16_t rotor_radius_mm;
+} gpsHoldV2Config_t;
+static inline bool gpsHoldMigrateV2(gpsHoldConfig_t *result,const void *native,size_t nativeSize,unsigned maxAux) {
+    if (nativeSize!=sizeof(gpsHoldV2Config_t) && nativeSize!=offsetof(gpsHoldV2Config_t,jerk) && nativeSize!=offsetof(gpsHoldV2Config_t,d_filter_ms)) return false;
+    gpsHoldV2Config_t v;
+    v=(gpsHoldV2Config_t){
+        .active=0,
+        .upright_only=1,
+        .vertical_only=0,
+        .aux_channel=0,
+        .aux_min_us=1700,
+        .aux_max_us=2100,
+        .min_rpm=1000,
+        .sensor_delay_ms=200,
+        .declination_deg=0,
+        .baro_drift_tau_s=0,
+        .pos_kp=100,
+        .vel_kp=200,
+        .vel_ki=60,
+        .vel_kd=26,
+        .vel_z_kp=150,
+        .vel_z_ki=196,
+        .vel_z_kd=0,
+        .braking_accel_max=10,
+        .braking_accel_min=2,
+        .slew_accel=3,
+        .braking_time_ms=1000,
+        .brake_exit_velocity_x_10=6,
+        .settle_ms=300,
+        .max_angular_rate=300,
+        .max_angular_accel=1500,
+        .max_horz_slew_velocity=7,
+        .max_vert_slew_velocity=5,
+        .min_vert_slew_velocity_x_10=3,
+        .hover_pitch_x_10=50,
+        .align_collective_start_deg=45,
+        .align_collective_full_deg=15,
+        .engage_ms=200,
+        .collective_deadband_x_10=30,
+        .cyclic_deadband_pct=2,
+        .jerk=50,
+        .d_filter_ms=50,
+        .tilt_low_deg=45,
+        .tilt_low_speed=7,
+        .tilt_high_speed=13,
+        .airflow_comp_pct=100,
+        .rotor_radius_mm=250,
+    };
+    memcpy(&v,native,nativeSize);
+    gpsHoldConfig_t c=gpsHoldDefaults();
+    c.active=v.active;
+    c.upright_only=v.upright_only;
+    c.vertical_only=v.vertical_only;
+    c.aux_channel=v.aux_channel;
+    c.aux_min_us=v.aux_min_us;
+    c.aux_max_us=v.aux_max_us;
+    c.min_rpm=v.min_rpm;
+    c.sensor_delay_ms=v.sensor_delay_ms;
+    c.declination_deg=v.declination_deg;
+    c.baro_drift_tau_s=v.baro_drift_tau_s;
+    c.pos_kp=v.pos_kp;
+    c.vel_kp=v.vel_kp;
+    c.vel_ki=v.vel_ki;
+    c.vel_kd=v.vel_kd;
+    c.vel_z_kp=v.vel_z_kp;
+    c.vel_z_ki=v.vel_z_ki;
+    c.vel_z_kd=v.vel_z_kd;
+    c.braking_accel_max_x10=v.braking_accel_max*10U;
+    c.braking_accel_min_x10=v.braking_accel_min*10U;
+    c.slew_accel_x10=v.slew_accel*10U;
+    c.braking_time_ms=v.braking_time_ms;
+    c.brake_exit_velocity_x_10=v.brake_exit_velocity_x_10;
+    c.settle_ms=v.settle_ms;
+    c.max_angular_rate=v.max_angular_rate;
+    c.max_angular_accel=v.max_angular_accel;
+    c.max_horz_slew_velocity=v.max_horz_slew_velocity;
+    c.max_vert_slew_velocity=v.max_vert_slew_velocity;
+    c.min_vert_slew_velocity_x_10=v.min_vert_slew_velocity_x_10;
+    c.hover_pitch_x_10=v.hover_pitch_x_10;
+    c.align_collective_start_deg=v.align_collective_start_deg;
+    c.align_collective_full_deg=v.align_collective_full_deg;
+    c.engage_ms=v.engage_ms;
+    c.collective_deadband_x_10=v.collective_deadband_x_10;
+    c.cyclic_deadband_pct=v.cyclic_deadband_pct;
+    c.braking_jerk_x10=v.jerk*10U;
+    c.d_filter_ms=v.d_filter_ms;
+    c.tilt_low_deg=v.tilt_low_deg;
+    c.tilt_low_speed=v.tilt_low_speed;
+    c.tilt_high_speed=v.tilt_high_speed;
+    c.airflow_comp_pct=v.airflow_comp_pct;
+    c.rotor_radius_mm=v.rotor_radius_mm;
+    if (!gpsHoldConfigValid(&c,maxAux)) return false;
+    *result=c; return true;
 }

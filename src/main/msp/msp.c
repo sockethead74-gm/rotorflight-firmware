@@ -1363,7 +1363,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
     case MSP2_GET_GPS_HOLD_CONFIG:
         sbufWriteU8(dst, 'G');
         sbufWriteU8(dst, 'H');
-        sbufWriteU8(dst, 6);
+        sbufWriteU8(dst, 7);
         sbufWriteU8(dst, gpsHoldConfig()->active);
         sbufWriteU8(dst, gpsHoldConfig()->upright_only);
         sbufWriteU8(dst, gpsHoldConfig()->vertical_only);
@@ -1381,10 +1381,10 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, gpsHoldConfig()->vel_z_kp);
         sbufWriteU16(dst, gpsHoldConfig()->vel_z_ki);
         sbufWriteU16(dst, gpsHoldConfig()->vel_z_kd);
-        sbufWriteU16(dst, gpsHoldConfig()->braking_accel_max);
-        sbufWriteU16(dst, gpsHoldConfig()->braking_accel_min);
-        sbufWriteU16(dst, gpsHoldConfig()->slew_accel);
-        sbufWriteU16(dst, gpsHoldConfig()->jerk);
+        sbufWriteU16(dst, gpsHoldConfig()->braking_accel_max_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->braking_accel_min_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_accel_x10);
+        sbufWriteU32(dst, gpsHoldConfig()->braking_jerk_x10);
         sbufWriteU16(dst, gpsHoldConfig()->braking_time_ms);
         sbufWriteU16(dst, gpsHoldConfig()->brake_exit_velocity_x_10);
         sbufWriteU16(dst, gpsHoldConfig()->settle_ms);
@@ -1405,6 +1405,12 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, gpsHoldConfig()->tilt_high_speed);
         sbufWriteU16(dst, gpsHoldConfig()->airflow_comp_pct);
         sbufWriteU16(dst, gpsHoldConfig()->rotor_radius_mm);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_decel_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_accel_time_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_decel_time_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_accel_jerk_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_decel_jerk_x10);
+        sbufWriteU16(dst, gpsHoldConfig()->accel_ff_pct);
         sbufWriteU8(dst, motorConfig()->dshotThrottleDeadband);
         sbufWriteU8(dst, armingConfig()->throttle_threshold);
         break;
@@ -3952,8 +3958,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
 
 #ifdef USE_GPS_HOLD
     case MSP2_COMMIT_GPS_HOLD_CONFIG: {
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=83 ||
-            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=6)
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=97 ||
+            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=7)
             return MSP_RESULT_ERROR;
         gpsHoldConfig_t c=*gpsHoldConfig();
         c.active=sbufReadU8(src);
@@ -3973,10 +3979,10 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         c.vel_z_kp=sbufReadU16(src);
         c.vel_z_ki=sbufReadU16(src);
         c.vel_z_kd=sbufReadU16(src);
-        c.braking_accel_max=sbufReadU16(src);
-        c.braking_accel_min=sbufReadU16(src);
-        c.slew_accel=sbufReadU16(src);
-        c.jerk=sbufReadU16(src);
+        c.braking_accel_max_x10=sbufReadU16(src);
+        c.braking_accel_min_x10=sbufReadU16(src);
+        c.slew_accel_x10=sbufReadU16(src);
+        c.braking_jerk_x10=sbufReadU32(src);
         c.braking_time_ms=sbufReadU16(src);
         c.brake_exit_velocity_x_10=sbufReadU16(src);
         c.settle_ms=sbufReadU16(src);
@@ -3997,6 +4003,12 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         c.tilt_high_speed=sbufReadU16(src);
         c.airflow_comp_pct=sbufReadU16(src);
         c.rotor_radius_mm=sbufReadU16(src);
+        c.slew_decel_x10=sbufReadU16(src);
+        c.slew_accel_time_x10=sbufReadU16(src);
+        c.slew_decel_time_x10=sbufReadU16(src);
+        c.slew_accel_jerk_x10=sbufReadU16(src);
+        c.slew_decel_jerk_x10=sbufReadU16(src);
+        c.accel_ff_pct=sbufReadU16(src);
         const uint8_t dshot=sbufReadU8(src),arming=sbufReadU8(src);
         if (!gpsHoldConfigValid(&c,MAX_AUX_CHANNEL_COUNT) || dshot>200 || arming>100 ||
             sbufBytesRemaining(src)!=0 || ARMING_FLAG(ARMED)) return MSP_RESULT_ERROR;

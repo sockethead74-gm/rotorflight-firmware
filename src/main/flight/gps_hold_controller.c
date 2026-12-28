@@ -1,4 +1,4 @@
-// GPL-3.0-or-later. GPS Hold v0.6. No motor or governor commands.
+// GPL-3.0-or-later. GPS Hold v0.7. No motor or governor commands.
 #include "platform.h"
 #if defined(USE_GPS_HOLD) || defined(GPS_HOLD_CONTROLLER_HOST_TEST)
 #include "flight/gps_hold_controller.h"
@@ -28,6 +28,7 @@ static bool configOK(const h3cConfig_t *c) {
     const float values[]={c->kpPos,c->kp,c->ki,c->kd,c->kpZ,c->kiZ,c->kdZ,c->brakingAccel,c->brakingMin,c->brakingTime,c->slewAccel,c->jerk,c->rate,c->angularAccel,
         c->alignStart,c->alignFull,c->exitSpeed,c->settle,c->blend,c->hoverPitch,
         c->pitchMin,c->pitchMax,c->maxXY,c->maxZ,c->minZ,c->deadbandXY,c->deadbandZ,
+        c->slewDecel,c->slewAccelTime,c->slewDecelTime,c->slewAccelJerk,c->slewDecelJerk,c->accelFF,
         c->dFilter,c->tiltLow,c->tiltLowSpeed,c->tiltHighSpeed,c->airflowComp,c->rotorRadius};
     for(unsigned j=0;j<sizeof(values)/sizeof(values[0]);j++) if(!gpsHoldImuFinite(values[j])) return false;
     return c->kpPos>0&&c->kp>0&&c->ki>=0&&c->kd>=0&&c->kpZ>0&&c->kiZ>=0&&c->kdZ>=0&&c->brakingAccel>0&&c->slewAccel>0&&
@@ -36,6 +37,8 @@ static bool configOK(const h3cConfig_t *c) {
         c->hoverPitch>0&&c->pitchMin<0&&c->pitchMax>0&&c->pitchMin<=-c->hoverPitch&&
         c->pitchMax>=c->hoverPitch&&c->maxXY>=0&&c->maxZ>=0&&c->minZ>=0&&c->minZ<=c->maxZ&&
         c->deadbandXY>=0&&c->deadbandXY<1&&c->deadbandZ>=0 &&
+        c->slewDecel>=0 && c->slewDecel<=100 && c->slewAccelTime>=0 && c->slewDecelTime>=0 &&
+        c->slewAccelJerk>=0 && c->slewDecelJerk>=0 && c->accelFF>=0 && c->accelFF<=10 &&
         c->dFilter>=0 && c->tiltLow>=0 && c->tiltLow<=90 && c->tiltLowSpeed>=0 &&
         c->tiltHighSpeed>c->tiltLowSpeed && c->airflowComp>=0 && c->airflowComp<=1 && c->rotorRadius>0;
 }
@@ -87,23 +90,35 @@ static void makePilotVelocity(const h3cState_t *s,const h3cConfig_t *c,const h3c
         v[2]=copysignf(c->minZ+(c->maxZ-c->minZ)*f,offset);
     }
 }
-// Predict the stopping endpoint for a released velocity group by integrating
-// the closed-form jerk-limited acceleration ramps along its velocity vector.
-// Position tracking resumes against this endpoint, never a late measured recapture.
+// Normal slew uses a single XYZ acceleration vector. The nominal ramp
+// is linear; the configured jerk is a hard cap, including during taper.
 enum { H3C_XY_GROUP=1, H3C_Z_GROUP=2 };
+static float slewLimit(const h3cConfig_t *c,bool decel) {
+    return decel && c->slewDecel>0 ? c->slewDecel : c->slewAccel;
+}
+static float slewJerk(const h3cConfig_t *c,bool decel) {
+    const float limit=slewLimit(c,decel);
+    const float ramp=decel?c->slewDecelTime:c->slewAccelTime;
+    const float configured=decel?c->slewDecelJerk:c->slewAccelJerk;
+    const float cap=configured>0?configured:c->jerk;
+    return ramp>0?fminf(cap,limit/ramp):cap;
+}
+// For a collinear stop use the discrete trajectory's effective deceleration
+// and jerk. For simultaneous non-collinear motion the integrated reference
+// terminal position below corrects the initial prediction, not GPS recapture.
 static void predictStop(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,unsigned first,unsigned end) {
     float v[3]={0},a[3]={0};
     for(unsigned j=first;j<end;j++){v[j]=s->vref[j];a[j]=s->targetAccel[j];}
-    float speed=norm(v),dir[3]={0},along=0;
+    const float speed=norm(v);
+    float dir[3]={0},along=0;
     if(speed>1e-5f) for(unsigned j=first;j<end;j++) dir[j]=v[j]/speed;
     else {const float m=norm(a);if(m>1e-5f) for(unsigned j=first;j<end;j++) dir[j]=a[j]/m;}
     for(unsigned j=first;j<end;j++) along+=dir[j]*a[j];
-    const float J=c->jerk;
-    const float peak=fminf(c->slewAccel,sqrtf(fmaxf(0,J*speed+0.5f*along*along)));
+    const float J=slewJerk(c,true);
+    const float peak=fminf(slewLimit(c,true),sqrtf(fmaxf(0,J*speed+0.5f*along*along)));
     const float t1=fmaxf(0,(along+peak)/J),t3=peak/J;
     float distance=speed*t1+0.5f*along*t1*t1-J*t1*t1*t1/6;
     float vs=speed+along*t1-0.5f*J*t1*t1;
-    // Account for a reference already braking harder than its remaining speed.
     if(along<0 && speed<along*along/(2*J)) {
         const float t=-along/J;
         distance=speed*t+0.5f*along*t*t+J*t*t*t/6;
@@ -143,9 +158,11 @@ static void referenceGoal(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i
                 const float speed=group?fabsf(i->v[2]):hypotf(i->v[0],i->v[1]);
                 const float refSpeed=group?fabsf(s->vref[2]):hypotf(s->vref[0],s->vref[1]);
                 const float refAccel=group?fabsf(s->targetAccel[2]):hypotf(s->targetAccel[0],s->targetAccel[1]);
-                if(speed<c->exitSpeed && refSpeed<c->exitSpeed && refAccel<=c->jerk*i->dt) s->slewSettled[group]+=i->dt;
+                if(speed<c->exitSpeed && refSpeed<c->exitSpeed && refAccel<=slewJerk(c,true)*i->dt && refSpeed<=0.001f) s->slewSettled[group]+=i->dt;
                 else s->slewSettled[group]=0;
                 if(s->slewSettled[group]>=c->settle) {
+                    // Use the integrated stopping trajectory endpoint, not measured position.
+                    for(unsigned j=first;j<end;j++) s->target[j]=s->refPosition[j];
                     s->slewPending&=(uint8_t)~bit;s->slewSettled[group]=0;
                 }
             }
@@ -161,14 +178,33 @@ static void referenceGoal(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i
 // reference converges to it. Integrate acceleration with a trapezoidal step.
 static void referenceStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,
                           const float goal[3]) {
-    const float dt=i->dt, jerk=c->jerk;
+    const float dt=i->dt;
     float dv[3],desired[3]={0},da[3];
-    for(unsigned j=0;j<3;j++) dv[j]=goal[j]-s->vref[j];
+    const bool normal=s->established?s->slewPending!=0:(s->initialSlew||s->mode==H3C_SLEW);
+    float adjusted[3];memcpy(adjusted,goal,sizeof(adjusted));
+    if(normal) {
+        // Stop a reversing velocity group before accelerating in the opposite
+        // direction. Other groups retain their requested velocities.
+        for(unsigned group=0;group<2;group++) {
+            const unsigned first=group?2:0,end=group?3:2;
+            float dot=0,speed2=0;
+            for(unsigned j=first;j<end;j++){dot+=goal[j]*s->vref[j];speed2+=s->vref[j]*s->vref[j];}
+            if(dot<0 && speed2>1e-6f) for(unsigned j=first;j<end;j++) adjusted[j]=0;
+        }
+    }
+    float dot=0;
+    for(unsigned j=0;j<3;j++) {dv[j]=adjusted[j]-s->vref[j];dot+=dv[j]*s->vref[j];}
     const float distance=norm(dv);
-    const float aLimit=(s->established||s->initialSlew||s->mode==H3C_SLEW)?c->slewAccel:brakeLimit(c,i);
+    // A deceleration of either commanded group uses the shared decel ramp:
+    // keep one vector budget, rather than separately saturating XYZ.
+    bool decel=dot<0;
+    if(normal && s->established && (s->slewPending & ~s->slewCommanded)) decel=true;
+    const float aLimit=normal?slewLimit(c,decel):s->established?c->slewAccel:brakeLimit(c,i);
+    const float jerk=normal?slewJerk(c,decel):c->jerk;
+    s->trajectoryJerk=jerk;s->trajectoryDecel=normal&&decel;
     s->accelLimit=aLimit;
     if(distance>1e-7f) {
-        const float amag=fminf(aLimit,fminf(sqrtf(2*jerk*distance),distance/dt));
+        const float amag=fminf(aLimit,fminf((normal?sqrtf(2*jerk*distance+0.25f*jerk*jerk*dt*dt)-0.5f*jerk*dt:sqrtf(2*jerk*distance)),distance/dt));
         if(amag<distance/dt) s->limitFlags|=H3C_LIMIT_TARGET;
         for(unsigned j=0;j<3;j++) desired[j]=dv[j]*amag/distance;
     }
@@ -232,10 +268,10 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     float ff[3];const float alpha=dt/(c->dFilter+dt);
     for(unsigned j=0;j<3;j++) {
         const bool moving=!s->established || (s->slewPending&(j==2?H3C_Z_GROUP:H3C_XY_GROUP));
-        ff[j]=(moving?s->targetAccel[j]:0)-s->feedforward[j];
+        ff[j]=(moving?c->accelFF*s->targetAccel[j]:0)-s->feedforward[j];
         s->dAccel[j]+=alpha*(i->a[j]-s->dAccel[j]);
     }
-    limit3(ff,c->jerk*dt);
+    limit3(ff,s->trajectoryJerk*dt*c->accelFF);
     for(unsigned j=0;j<3;j++){s->feedforward[j]+=ff[j];ff[j]=s->feedforward[j];}
     float error[3], candidateI[3], raw[3];
     for(unsigned j=0;j<3;j++) {
@@ -396,6 +432,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
         }
     }
     if(!configured) return;
+    if(applied.braking_jerk_x10<10U) {invalidate();return;}
     if(ARMING_FLAG(ARMED) && memcmp(&applied,gpsHoldConfig(),sizeof(applied))) {invalidate();return;}
     const holdAuxState_e sw=switchState();
     const bool eligible=noConflict() && estimateOK(now) && (!gpsHoldFlightAuthority() || powered(now));
@@ -418,7 +455,10 @@ void gpsHoldControllerUpdate(timeUs_t now) {
         .kpPos=applied.pos_kp*.01f,.kp=applied.vel_kp*.01f,
         .ki=applied.vel_ki*.01f,.kd=applied.vel_kd*.01f,
         .kpZ=applied.vel_z_kp*.01f,.kiZ=applied.vel_z_ki*.01f,.kdZ=applied.vel_z_kd*.01f,
-        .brakingAccel=applied.braking_accel_max,.brakingMin=applied.braking_accel_min,.brakingTime=applied.braking_time_ms*.001f,.slewAccel=applied.slew_accel,.jerk=applied.jerk,
+        .brakingAccel=applied.braking_accel_max_x10*.1f,.brakingMin=applied.braking_accel_min_x10*.1f,.brakingTime=applied.braking_time_ms*.001f,
+        .slewAccel=applied.slew_accel_x10*.1f,.jerk=applied.braking_jerk_x10*.1f,
+        .slewDecel=applied.slew_decel_x10*.1f,.slewAccelTime=applied.slew_accel_time_x10*.1f,.slewDecelTime=applied.slew_decel_time_x10*.1f,
+        .slewAccelJerk=applied.slew_accel_jerk_x10*.1f,.slewDecelJerk=applied.slew_decel_jerk_x10*.1f,.accelFF=applied.accel_ff_pct*.01f,
         .rate=applied.max_angular_rate,.angularAccel=applied.max_angular_accel,
         .alignStart=applied.align_collective_start_deg,.alignFull=applied.align_collective_full_deg,
         .exitSpeed=applied.brake_exit_velocity_x_10*.1f,.settle=applied.settle_ms*.001f,
@@ -491,7 +531,7 @@ void gpsHoldReadControllerLog(timeUs_t now,int32_t out[H3C_LOG_COUNT]) {
     out[20]=(int32_t)controller.thrustSign;
     for(unsigned j=0;j<3;j++) {out[21+j]=scaled(controller.integral[j]);out[24+j]=scaled(controller.targetAccel[j]);}
     out[27]=scaled(controller.accelLimit);
-    out[28]=(int32_t)controller.limitFlags;
+    out[28]=(int32_t)(controller.limitFlags|(controller.trajectoryDecel?H3C_LOG_SLEW_DECEL:0U));
     out[29]=scaled(controller.neutralPitch);
     out[30]=scaled(controller.captureTime);
     for(unsigned j=0;j<3;j++) {out[36+j]=scaled(controller.refPosition[j]);out[39+j]=scaled(controller.axisTarget[j]);}

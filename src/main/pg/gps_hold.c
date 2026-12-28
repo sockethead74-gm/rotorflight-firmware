@@ -3,7 +3,7 @@
 #ifdef USE_GPS_HOLD
 #include "pg/pg_ids.h"
 #include "pg/gps_hold.h"
-PG_REGISTER_WITH_RESET_TEMPLATE(gpsHoldConfig_t, gpsHoldConfig, PG_GPS_HOLD, 2);
+PG_REGISTER_WITH_RESET_TEMPLATE(gpsHoldConfig_t, gpsHoldConfig, PG_GPS_HOLD, 3);
 PG_RESET_TEMPLATE(gpsHoldConfig_t, gpsHoldConfig,
     .active=0,
     .upright_only=1,
@@ -22,9 +22,9 @@ PG_RESET_TEMPLATE(gpsHoldConfig_t, gpsHoldConfig,
     .vel_z_kp=150,
     .vel_z_ki=196,
     .vel_z_kd=0,
-    .braking_accel_max=10,
-    .braking_accel_min=2,
-    .slew_accel=3,
+    .braking_accel_max_x10=100,
+    .braking_accel_min_x10=20,
+    .slew_accel_x10=20,
     .braking_time_ms=1000,
     .brake_exit_velocity_x_10=6,
     .settle_ms=300,
@@ -39,13 +39,19 @@ PG_RESET_TEMPLATE(gpsHoldConfig_t, gpsHoldConfig,
     .engage_ms=200,
     .collective_deadband_x_10=30,
     .cyclic_deadband_pct=2,
-    .jerk=50,
+    .braking_jerk_x10=500,
     .d_filter_ms=50,
     .tilt_low_deg=45,
     .tilt_low_speed=7,
     .tilt_high_speed=13,
     .airflow_comp_pct=100,
-    .rotor_radius_mm=250
+    .rotor_radius_mm=250,
+    .slew_decel_x10=20,
+    .slew_accel_time_x10=30,
+    .slew_decel_time_x10=10,
+    .slew_accel_jerk_x10=25,
+    .slew_decel_jerk_x10=25,
+    .accel_ff_pct=100
 );
 #endif
 

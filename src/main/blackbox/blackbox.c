@@ -1775,9 +1775,9 @@ static bool blackboxWriteSysinfo(void)
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_vel_z_kp", "%u", gpsHoldConfig()->vel_z_kp);
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_vel_z_ki", "%u", gpsHoldConfig()->vel_z_ki);
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_vel_z_kd", "%u", gpsHoldConfig()->vel_z_kd);
-        BLACKBOX_PRINT_HEADER_LINE("gps_hold_braking_accel_max", "%u", gpsHoldConfig()->braking_accel_max);
-        BLACKBOX_PRINT_HEADER_LINE("gps_hold_braking_accel_min", "%u", gpsHoldConfig()->braking_accel_min);
-        BLACKBOX_PRINT_HEADER_LINE("gps_hold_slew_accel", "%u", gpsHoldConfig()->slew_accel);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_braking_accel_max_x10", "%u", gpsHoldConfig()->braking_accel_max_x10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_braking_accel_min_x10", "%u", gpsHoldConfig()->braking_accel_min_x10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_slew_accel_x10", "%u", gpsHoldConfig()->slew_accel_x10);
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_braking_time_ms", "%u", gpsHoldConfig()->braking_time_ms);
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_brake_exit_velocity_x_10", "%u", gpsHoldConfig()->brake_exit_velocity_x_10);
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_settle_ms", "%u", gpsHoldConfig()->settle_ms);
@@ -1797,7 +1797,13 @@ static bool blackboxWriteSysinfo(void)
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_tilt_high_speed", "%u", gpsHoldConfig()->tilt_high_speed);
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_airflow_comp_pct", "%u", gpsHoldConfig()->airflow_comp_pct);
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_rotor_radius_mm", "%u", gpsHoldConfig()->rotor_radius_mm);
-        BLACKBOX_PRINT_HEADER_LINE("gps_hold_jerk", "%u", gpsHoldConfig()->jerk);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_slew_decel_x10", "%u", gpsHoldConfig()->slew_decel_x10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_slew_accel_time_x10", "%u", gpsHoldConfig()->slew_accel_time_x10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_slew_decel_time_x10", "%u", gpsHoldConfig()->slew_decel_time_x10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_slew_accel_jerk_x10", "%u", gpsHoldConfig()->slew_accel_jerk_x10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_slew_decel_jerk_x10", "%u", gpsHoldConfig()->slew_decel_jerk_x10);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_accel_ff_pct", "%u", gpsHoldConfig()->accel_ff_pct);
+        BLACKBOX_PRINT_HEADER_LINE("gps_hold_braking_jerk_x10", "%u", gpsHoldConfig()->braking_jerk_x10);
         BLACKBOX_PRINT_HEADER_LINE("gps_hold_cyclic_deadband_pct", "%u", gpsHoldConfig()->cyclic_deadband_pct);
 
 #endif

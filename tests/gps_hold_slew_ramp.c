@@ -1,0 +1,62 @@
+// GPS Hold v0.7 trajectory tests at the actual 200 Hz update rate.
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include "flight/gps_hold_controller.h"
+static h3cConfig_t config(void) {return (h3cConfig_t){
+    .kpPos=1,.kp=2,.ki=.6f,.kd=.26f,.kpZ=1.5f,.kiZ=1.96f,
+    .brakingAccel=10,.brakingMin=2,.brakingTime=1,.jerk=50,
+    .slewAccel=2,.slewDecel=2,.slewAccelTime=3,.slewDecelTime=1,
+    .slewAccelJerk=2.5f,.slewDecelJerk=2.5f,.accelFF=1,
+    .rate=300,.angularAccel=1500,.alignStart=45,.alignFull=15,.exitSpeed=.6f,.settle=.3f,
+    .blend=.2f,.hoverPitch=5,.pitchMin=-14,.pitchMax=14,.maxXY=7,.maxZ=5,.minZ=.3f,
+    .deadbandXY=.02f,.deadbandZ=3,.dFilter=.05f,.tiltLow=45,.tiltLowSpeed=7,.tiltHighSpeed=13,
+    .airflowComp=1,.rotorRadius=.3f,.uprightOnly=true};}
+static h3cInput_t input(void) {return (h3cInput_t){.valid=true,.request=true,.dt=.005f,.pitch=5,
+    .appliedPitch=5,.captureSampleValid=true,.rpm=2600,.r={{1,0,0},{0,-1,0},{0,0,1}}};}
+static float mag(const float v[3]){return sqrtf(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);}
+static void step(h3cState_t *s,h3cConfig_t *c,h3cInput_t *i) {
+    float old[3];for(unsigned j=0;j<3;j++)old[j]=s->targetAccel[j];
+    assert(h3cStep(s,c,i));float da[3];
+    for(unsigned j=0;j<3;j++){
+        da[j]=s->targetAccel[j]-old[j];i->v[j]=s->vref[j];i->p[j]+=i->v[j]*i->dt;i->a[j]=s->targetAccel[j];
+    }
+    assert(mag(da)<=s->trajectoryJerk*i->dt+.0001f);
+}
+int main(void){
+    h3cConfig_t c=config();h3cInput_t i=input();h3cState_t s;h3cReset(&s);
+    for(unsigned k=0;k<350;k++)step(&s,&c,&i);
+    assert(s.established);
+    i.cyclic[0]=.02f+.98f*.2f/7;
+    float peak=0;
+    for(unsigned k=0;k<1000;k++){
+        step(&s,&c,&i);peak=fmaxf(peak,mag(s.targetAccel));
+        assert(fabsf(s.feedforward[2])<.0001f);
+    }
+    printf("0.2 m/s command: max reference acceleration %.3f m/s^2, steady velocity %.3f m/s\n",peak,s.vref[0]);
+    assert(peak<.5f && fabsf(s.vref[0]-.2f)<.002f && mag(s.targetAccel)<.01f);
+    i.cyclic[0]=1;for(unsigned k=0;k<600;k++)step(&s,&c,&i);
+    assert(fabsf(s.targetAccel[0]-2)<.02f);
+    i.cyclic[0]=-1;
+    bool crossed=false;float maxReverse=0;
+    for(unsigned k=0;k<2400;k++){
+        step(&s,&c,&i);
+        if(s.vref[0]<0)crossed=true;
+        if(crossed)maxReverse=fmaxf(maxReverse,-s.vref[0]);
+    }
+    assert(crossed&&maxReverse>6.9f&&fabsf(s.vref[0]+7)<.01f);
+    i.cyclic[0]=0;for(unsigned k=0;k<2400;k++)step(&s,&c,&i);
+    assert(s.mode==H3C_HOLD&&mag(s.vref)<.01f);
+    // Verify independent feedforward gain without changing trajectory.
+    h3cState_t a,b;h3cReset(&a);h3cReset(&b);
+    h3cConfig_t d=c;d.accelFF=0; i=input(); h3cInput_t j=i;
+    for(unsigned k=0;k<350;k++){step(&a,&c,&i);step(&b,&d,&j);}
+    i.cyclic[0]=j.cyclic[0]=.6f;
+    for(unsigned k=0;k<200;k++){step(&a,&c,&i);step(&b,&d,&j);}
+    assert(mag(b.feedforward)==0&&mag(a.feedforward)>.1f&&fabsf(a.vref[0]-b.vref[0])<.0001f);
+    // New optional zero settings remain finite with fallback and no ramp time.
+    c.slewDecel=c.slewAccelTime=c.slewDecelTime=c.slewAccelJerk=c.slewDecelJerk=0;
+    i.cyclic[0]=0;for(unsigned k=0;k<1500;k++)step(&a,&c,&i);
+    assert(a.mode==H3C_HOLD);
+    puts("GPS Hold v0.7 ramp, release, reversal, feedforward and zero-setting checks passed");
+}

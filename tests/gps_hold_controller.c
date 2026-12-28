@@ -1,11 +1,11 @@
-// GPL-3.0-or-later. Host regression tests for v0.6 trajectory and recovery.
+// GPL-3.0-or-later. Host regression tests for v0.7 trajectory and recovery.
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include "flight/gps_hold_controller.h"
 static h3cConfig_t config(void) {
     return (h3cConfig_t){.kpPos=1,.kp=2,.ki=.6f,.kd=.26f,.kpZ=1.5f,.kiZ=1.96f,
-        .brakingAccel=10,.brakingMin=2,.brakingTime=1,.slewAccel=3,.jerk=50,
+        .brakingAccel=10,.brakingMin=2,.brakingTime=1,.slewAccel=2,.jerk=50,.slewDecel=2,.slewAccelTime=3,.slewDecelTime=1,.slewAccelJerk=2.5f,.slewDecelJerk=2.5f,.accelFF=1,
         .rate=300,.angularAccel=1500,.alignStart=45,.alignFull=15,.exitSpeed=.6f,.settle=.3f,
         .blend=.2f,.hoverPitch=5,.pitchMin=-14,.pitchMax=14,.maxXY=7.0f,.maxZ=5,
         .minZ=.3f,.deadbandXY=.02f,.deadbandZ=3,.dFilter=.05f,.tiltLow=45,.tiltLowSpeed=7,.tiltHighSpeed=13,.airflowComp=1,.rotorRadius=.25f,.uprightOnly=true};
@@ -33,9 +33,9 @@ int main(void) {
     assert(fabsf(s.pitch-5)<.01f);
     // Slew target acceleration, not PID output, is capped.
     i.cyclic[0]=1;i.pitch=10;step(&s,&c,&i);
-    assert(s.mode==H3C_SLEW && s.accelLimit==3);
+    assert(s.mode==H3C_SLEW && s.accelLimit==2);
     i.cyclic[0]=0;i.pitch=5;i.v[0]=2;step(&s,&c,&i);
-    assert(s.established && s.accelLimit==3 && s.mode==H3C_BRAKE);
+    assert(s.established && s.accelLimit==2 && s.mode==H3C_BRAKE);
     assert(s.target[0]>0); // predictive endpoint, not position at final settling
     // Start at measured velocity, use norm-based acceleration target.
     i=upright();i.v[0]=3;i.v[2]=4;h3cReset(&s);
@@ -51,7 +51,7 @@ int main(void) {
     assert(s.mode==H3C_SLEW && !s.neutralReady && fabsf(s.vref[2])<.001f);
     i.cyclic[0]=0;step(&s,&c,&i);assert(s.mode==H3C_BRAKE);
     i.pitch=5;step(&s,&c,&i);assert(s.neutralReady);
-    i.pitch=10;step(&s,&c,&i);assert(s.mode==H3C_SLEW && s.vref[2]>0);
+    i.pitch=10;step(&s,&c,&i);assert(s.mode==H3C_SLEW && s.targetAccel[2]>0);
     i.pitch=5;step(&s,&c,&i);assert(s.mode==H3C_BRAKE);
     // Capture a 1 s mean of applied collective, distinct from thrust reference.
     i=upright();i.appliedPitch=5.81f;h3cReset(&s);
@@ -109,9 +109,9 @@ int main(void) {
     assert(s.mode==H3C_SLEW && s.slewPending==1 && s.target[2]==0 && s.vref[2]<0);
     i.cyclic[0]=0;i.p[2]=0;step(&s,&c,&i);const float endpoint=s.target[0];
     for(unsigned k=0;k<300;k++) step(&s,&c,&i);
-    assert(s.mode==H3C_HOLD && s.target[0]==endpoint && s.target[2]==0);
+    assert(s.mode==H3C_HOLD && fabsf(s.target[0]-endpoint)<.01f && s.target[2]==0);
     i.p[0]=3;i.pitch=10;step(&s,&c,&i);
-    assert(s.mode==H3C_SLEW && s.slewPending==2 && s.target[0]==endpoint && s.vref[0]<0);
+    assert(s.mode==H3C_SLEW && s.slewPending==2 && fabsf(s.target[0]-endpoint)<.01f && s.targetAccel[0]<0);
     // Reference integration and jerk continuity during stick reversals.
     i=upright();h3cReset(&s);
     for(unsigned k=0;k<300;k++) step(&s,&c,&i);
@@ -137,6 +137,6 @@ int main(void) {
     s.integral[0]=100;step(&s,&c,&i);assert(s.tiltLimit==45 && s.axisTarget[2]>.70f && (s.limitFlags&H3C_LIMIT_TILT));
     // Upright entry cannot latch inverted, even when force points sideways.
     c.uprightOnly=false;i=upright();i.v[0]=20;h3cReset(&s);step(&s,&c,&i);assert(s.sign==1);
-    puts("GPS Hold v0.6 trajectory, slew, neutral, recovery, jerk, axis hold and anti-windup checks passed");
+    puts("GPS Hold v0.7 trajectory, slew, neutral, recovery, jerk, axis hold and anti-windup checks passed");
 }
 

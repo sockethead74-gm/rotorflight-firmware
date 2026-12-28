@@ -1,10 +1,11 @@
-// GPL-3.0-or-later. GPS Hold v0.6, controller core and flight adapter.
+// GPL-3.0-or-later. GPS Hold v0.7, controller core and flight adapter.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 typedef enum { H3C_OFF, H3C_ALIGN, H3C_BRAKE, H3C_HOLD, H3C_SLEW } h3cMode_t;
 typedef struct {
     float kpPos,kp,ki,kd,kpZ,kiZ,kdZ,brakingAccel,brakingMin,brakingTime,slewAccel,jerk,rate,angularAccel,alignStart,alignFull,exitSpeed,settle,blend;
+    float slewDecel,slewAccelTime,slewDecelTime,slewAccelJerk,slewDecelJerk,accelFF;
     float hoverPitch,pitchMin,pitchMax,maxXY,maxZ,minZ,deadbandXY,deadbandZ;
     float dFilter,tiltLow,tiltLowSpeed,tiltHighSpeed,airflowComp,rotorRadius;
     bool uprightOnly,verticalOnly;
@@ -18,7 +19,8 @@ typedef struct {
 enum {
     H3C_LIMIT_TARGET=1U<<0, H3C_LIMIT_COLLECTIVE=1U<<1,
     H3C_LIMIT_ALIGNMENT=1U<<2, H3C_LIMIT_BLEND=1U<<3,
-    H3C_LIMIT_RATE=1U<<4, H3C_LIMIT_ANG_ACCEL=1U<<5, H3C_LIMIT_TILT=1U<<6, H3C_LIMIT_UP_THRUST=1U<<7
+    H3C_LIMIT_RATE=1U<<4, H3C_LIMIT_ANG_ACCEL=1U<<5, H3C_LIMIT_TILT=1U<<6, H3C_LIMIT_UP_THRUST=1U<<7,
+    H3C_LOG_SLEW_DECEL=1U<<8 // diagnostic phase bit; not physical saturation
 };
 typedef struct {
     h3cMode_t mode;
@@ -26,7 +28,8 @@ typedef struct {
     float target[3], vref[3], integral[3], accel[3], thrust[3], rate[2], pitch;
     float alignment,authority,settled,elapsed,hover,engagePitch;
     float neutralPitch,captureTime,captureSum;
-    float targetAccel[3],accelLimit;
+    float targetAccel[3],accelLimit,trajectoryJerk;
+    bool trajectoryDecel;
     float refPosition[3],dAccel[3],axisTarget[3],feedforward[3],tiltLimit,airflowPitch,rpmReference,rpmScale,currentRpm;
     uint32_t limitFlags;
     uint8_t slewCommanded;
