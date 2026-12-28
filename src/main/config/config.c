@@ -200,8 +200,8 @@ static void validateAndFixPositionConfig(void)
 {
 #ifdef USE_GPS_HOLD
     gpsHoldConfig_t *c=gpsHoldConfigMutable();
-    if (c->max_vert_slew_velocity && c->min_vert_slew_velocity_x_10>10U*c->max_vert_slew_velocity)
-        c->min_vert_slew_velocity_x_10=10U*c->max_vert_slew_velocity;
+    if (c->max_vert_slew_velocity_x10 && c->min_vert_slew_velocity_x_10>c->max_vert_slew_velocity_x10)
+        c->min_vert_slew_velocity_x_10=c->max_vert_slew_velocity_x10;
 #endif
 }
 
