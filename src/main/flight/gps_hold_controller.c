@@ -1,4 +1,4 @@
-// GPL-3.0-or-later. GPS Hold v0.7. No motor or governor commands.
+// GPL-3.0-or-later. GPS Hold v0.8. No motor or governor commands.
 #include "platform.h"
 #if defined(USE_GPS_HOLD) || defined(GPS_HOLD_CONTROLLER_HOST_TEST)
 #include "flight/gps_hold_controller.h"
@@ -90,7 +90,7 @@ static void makePilotVelocity(const h3cState_t *s,const h3cConfig_t *c,const h3c
         v[2]=copysignf(c->minZ+(c->maxZ-c->minZ)*f,offset);
     }
 }
-// Normal slew uses a single XYZ acceleration vector. The nominal ramp
+// Simultaneous pilot slew uses a single XYZ acceleration vector. The nominal ramp
 // is linear; the configured jerk is a hard cap, including during taper.
 enum { H3C_XY_GROUP=1, H3C_Z_GROUP=2 };
 static float h3cSlewLimit(const h3cConfig_t *c,bool decel) {
@@ -176,24 +176,24 @@ static void referenceGoal(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i
 // Common velocity/acceleration trajectory. The acceleration envelope is a
 // target: if it falls abruptly, jerk continuity takes precedence while the
 // reference converges to it. Integrate acceleration with a trapezoidal step.
-static void referenceStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,
-                          const float goal[3]) {
+static void referenceStepMasked(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,
+                                const float goal[3],unsigned mask,bool normal) {
     const float dt=i->dt;
-    float dv[3],desired[3]={0},da[3];
-    const bool normal=s->established?s->slewPending!=0:(s->initialSlew||s->mode==H3C_SLEW);
+    float dv[3]={0},desired[3]={0},da[3]={0};
     float adjusted[3];memcpy(adjusted,goal,sizeof(adjusted));
     if(normal) {
         // Stop a reversing velocity group before accelerating in the opposite
         // direction. Other groups retain their requested velocities.
         for(unsigned group=0;group<2;group++) {
             const unsigned first=group?2:0,end=group?3:2;
+            if(!(mask&(1U<<first))) continue;
             float dot=0,speed2=0;
             for(unsigned j=first;j<end;j++){dot+=goal[j]*s->vref[j];speed2+=s->vref[j]*s->vref[j];}
             if(dot<0 && speed2>1e-6f) for(unsigned j=first;j<end;j++) adjusted[j]=0;
         }
     }
     float dot=0;
-    for(unsigned j=0;j<3;j++) {dv[j]=adjusted[j]-s->vref[j];dot+=dv[j]*s->vref[j];}
+    for(unsigned j=0;j<3;j++) if(mask&(1U<<j)) {dv[j]=adjusted[j]-s->vref[j];dot+=dv[j]*s->vref[j];}
     const float distance=norm(dv);
     // A deceleration of either commanded group uses the shared decel ramp:
     // keep one vector budget, rather than separately saturating XYZ.
@@ -208,9 +208,9 @@ static void referenceStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i
         if(amag<distance/dt) s->limitFlags|=H3C_LIMIT_TARGET;
         for(unsigned j=0;j<3;j++) desired[j]=dv[j]*amag/distance;
     }
-    for(unsigned j=0;j<3;j++) da[j]=desired[j]-s->targetAccel[j];
+    for(unsigned j=0;j<3;j++) if(mask&(1U<<j)) da[j]=desired[j]-s->targetAccel[j];
     if(limit3(da,jerk*dt)) s->limitFlags|=H3C_LIMIT_TARGET;
-    for(unsigned j=0;j<3;j++) {
+    for(unsigned j=0;j<3;j++) if(mask&(1U<<j)) {
         const float old=s->targetAccel[j];
         s->targetAccel[j]+=da[j];
         const float v0=s->vref[j];
@@ -219,6 +219,25 @@ static void referenceStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i
             s->refPosition[j]+=(v0+s->vref[j])*0.5f*dt;
         else s->refPosition[j]=s->target[j];
     }
+}
+// Isolate the pilot trajectory envelope from held-axis feedback. Retain
+// the existing pure-HOLD reference law on the complementary axes, including
+// its faster jerk. If both groups slew, keep the shared XYZ slew budget.
+// Initial recovery continues using the original common trajectory.
+static void referenceStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,
+                          const float goal[3]) {
+    enum { XY_AXES=3, Z_AXIS=4, ALL_AXES=7 };
+    if(!s->established) {
+        referenceStepMasked(s,c,i,goal,ALL_AXES,s->initialSlew||s->mode==H3C_SLEW);
+        return;
+    }
+    const unsigned moving=((s->slewPending&H3C_XY_GROUP)?XY_AXES:0)|
+                          ((s->slewPending&H3C_Z_GROUP)?Z_AXIS:0);
+    const unsigned held=ALL_AXES^moving;
+    if(held) referenceStepMasked(s,c,i,goal,held,false);
+    // Keep the scalar trajectory diagnostics and FF jerk associated with the
+    // moving group when both paths are active.
+    if(moving) referenceStepMasked(s,c,i,goal,moving,true);
 }
 bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     if(!i->request||!configOK(c)||!inputOK(i)) { h3cReset(s); return false; }
