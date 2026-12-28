@@ -93,11 +93,11 @@ static void makePilotVelocity(const h3cState_t *s,const h3cConfig_t *c,const h3c
 // Normal slew uses a single XYZ acceleration vector. The nominal ramp
 // is linear; the configured jerk is a hard cap, including during taper.
 enum { H3C_XY_GROUP=1, H3C_Z_GROUP=2 };
-static float slewLimit(const h3cConfig_t *c,bool decel) {
+static float h3cSlewLimit(const h3cConfig_t *c,bool decel) {
     return decel && c->slewDecel>0 ? c->slewDecel : c->slewAccel;
 }
-static float slewJerk(const h3cConfig_t *c,bool decel) {
-    const float limit=slewLimit(c,decel);
+static float h3cSlewJerk(const h3cConfig_t *c,bool decel) {
+    const float limit=h3cSlewLimit(c,decel);
     const float ramp=decel?c->slewDecelTime:c->slewAccelTime;
     const float configured=decel?c->slewDecelJerk:c->slewAccelJerk;
     const float cap=configured>0?configured:c->jerk;
@@ -114,8 +114,8 @@ static void predictStop(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,u
     if(speed>1e-5f) for(unsigned j=first;j<end;j++) dir[j]=v[j]/speed;
     else {const float m=norm(a);if(m>1e-5f) for(unsigned j=first;j<end;j++) dir[j]=a[j]/m;}
     for(unsigned j=first;j<end;j++) along+=dir[j]*a[j];
-    const float J=slewJerk(c,true);
-    const float peak=fminf(slewLimit(c,true),sqrtf(fmaxf(0,J*speed+0.5f*along*along)));
+    const float J=h3cSlewJerk(c,true);
+    const float peak=fminf(h3cSlewLimit(c,true),sqrtf(fmaxf(0,J*speed+0.5f*along*along)));
     const float t1=fmaxf(0,(along+peak)/J),t3=peak/J;
     float distance=speed*t1+0.5f*along*t1*t1-J*t1*t1*t1/6;
     float vs=speed+along*t1-0.5f*J*t1*t1;
@@ -158,7 +158,7 @@ static void referenceGoal(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i
                 const float speed=group?fabsf(i->v[2]):hypotf(i->v[0],i->v[1]);
                 const float refSpeed=group?fabsf(s->vref[2]):hypotf(s->vref[0],s->vref[1]);
                 const float refAccel=group?fabsf(s->targetAccel[2]):hypotf(s->targetAccel[0],s->targetAccel[1]);
-                if(speed<c->exitSpeed && refSpeed<c->exitSpeed && refAccel<=slewJerk(c,true)*i->dt && refSpeed<=0.001f) s->slewSettled[group]+=i->dt;
+                if(speed<c->exitSpeed && refSpeed<c->exitSpeed && refAccel<=h3cSlewJerk(c,true)*i->dt && refSpeed<=0.001f) s->slewSettled[group]+=i->dt;
                 else s->slewSettled[group]=0;
                 if(s->slewSettled[group]>=c->settle) {
                     // Use the integrated stopping trajectory endpoint, not measured position.
@@ -199,8 +199,8 @@ static void referenceStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i
     // keep one vector budget, rather than separately saturating XYZ.
     bool decel=dot<0;
     if(normal && s->established && (s->slewPending & ~s->slewCommanded)) decel=true;
-    const float aLimit=normal?slewLimit(c,decel):s->established?c->slewAccel:brakeLimit(c,i);
-    const float jerk=normal?slewJerk(c,decel):c->jerk;
+    const float aLimit=normal?h3cSlewLimit(c,decel):s->established?c->slewAccel:brakeLimit(c,i);
+    const float jerk=normal?h3cSlewJerk(c,decel):c->jerk;
     s->trajectoryJerk=jerk;s->trajectoryDecel=normal&&decel;
     s->accelLimit=aLimit;
     if(distance>1e-7f) {
