@@ -1,16 +1,16 @@
-// GPS Hold v0.9 trajectory tests at the actual 200 Hz update rate.
+// GPS Hold v0.10 trajectory tests at the actual 200 Hz update rate.
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include "flight/gps_hold_controller.h"
 static h3cConfig_t config(void) {return (h3cConfig_t){
-    .kpPos=1,.kp=2,.ki=.6f,.kd=.26f,.kpZ=1.5f,.kiZ=1.96f,
+    .trackingTolerance=.3f,.kpRadial=1,.kiRadial=.2f,.kdRadial=2,.kpAxial=4,.kiAxial=.3f,.kdAxial=5.6f,
     .brakingAccel=10,.brakingMin=2,.brakingTime=1,.jerk=50,
     .slewAccel=2,.slewDecel=2,.slewAccelTime=3,.slewDecelTime=1,
     .slewAccelJerk=2.5f,.slewDecelJerk=2.5f,.accelFF=1,.slewAccelZ=3,.slewDecelZ=5,.slewAccelTimeZ=1,.slewDecelTimeZ=.5f,.slewAccelJerkZ=5,.slewDecelJerkZ=10,
     .rate=300,.angularAccel=1500,.alignStart=45,.alignFull=15,.exitSpeed=.6f,.settle=.3f,
     .blend=.2f,.hoverPitch=5,.pitchMin=-14,.pitchMax=14,.maxXY=7,.maxZ=5,.minZ=.3f,
-    .deadbandXY=.02f,.deadbandZ=3,.dFilter=.05f,.tiltLow=45,.tiltLowSpeed=7,.tiltHighSpeed=13,
+    .deadbandXY=.02f,.deadbandZ=3,.integralMax=3,.tiltLow=45,.tiltLowSpeed=7,.tiltHighSpeed=13,
     .airflowComp=1,.rotorRadius=.3f,.uprightOnly=true};}
 static h3cInput_t input(void) {return (h3cInput_t){.valid=true,.request=true,.dt=.005f,.pitch=5,
     .appliedPitch=5,.captureSampleValid=true,.rpm=2600,.r={{1,0,0},{0,-1,0},{0,0,1}}};}
@@ -70,18 +70,14 @@ int main(void){
         for(unsigned k=0;k<350;k++){assert(h3cStep(&a,&c,&i));assert(h3cStep(&b,&c,&j));}
         assert(a.established && b.established);
         if(group) i.pitch=10; else i.cyclic[0]=.6f;
-        // Held reference starts moving away from its target, as in the log.
-        a.vref[held]=b.vref[held]=.4f;
         i.p[held]=j.p[held]=.6f;
         for(unsigned k=0;k<200;k++) {
             if(k==100) {i.cyclic[0]=0;i.pitch=5;}
             const float prev=a.targetAccel[moving];
             assert(h3cStep(&a,&c,&i));assert(h3cStep(&b,&c,&j));
-            assert(fabsf(a.vref[held]-b.vref[held])<.00001f);
-            assert(fabsf(a.targetAccel[held]-b.targetAccel[held])<.00001f);
-            assert(a.target[held]==b.target[held]);
+            assert(a.vref[held]==0 && a.targetAccel[held]==0 && a.target[held]==0);
+            assert(fabsf(a.accel[held]-b.accel[held])<.00001f);
             assert(fabsf(a.feedforward[held])<.00001f);
-            if(k==60) assert(a.vref[held]<0);
             if(k<100) assert(fabsf(a.targetAccel[moving]-prev)<=(group?3.0f:.667f)*i.dt+.0001f);
         }
     }
@@ -107,5 +103,5 @@ int main(void){
     }
     assert(fast && slow && fast<slow && fast<240);
     printf("Vertical reference stop from -2.57 m/s: old %.2f s, new %.2f s (ideal reference only)\n",slow*.005,fast*.005);
-    puts("GPS Hold v0.9 ramp, release, reversal, feedforward and held-axis isolation checks passed");
+    puts("GPS Hold v0.10 ramp, release, reversal, feedforward and held-axis isolation checks passed");
 }

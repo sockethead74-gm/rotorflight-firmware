@@ -1,14 +1,14 @@
-// GPL-3.0-or-later. Host regression tests for v0.9 trajectory and recovery.
+// GPL-3.0-or-later. Host regression tests for v0.10 trajectory and recovery.
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include "flight/gps_hold_controller.h"
 static h3cConfig_t config(void) {
-    return (h3cConfig_t){.kpPos=1,.kp=2,.ki=.6f,.kd=.26f,.kpZ=1.5f,.kiZ=1.96f,
+    return (h3cConfig_t){.trackingTolerance=.3f,.kpRadial=1,.kiRadial=.2f,.kdRadial=2,.kpAxial=4,.kiAxial=.3f,.kdAxial=5.6f,
         .brakingAccel=10,.brakingMin=2,.brakingTime=1,.slewAccel=2,.jerk=50,.slewDecel=2,.slewAccelTime=3,.slewDecelTime=1,.slewAccelJerk=2.5f,.slewDecelJerk=2.5f,.accelFF=1,.slewAccelZ=3,.slewDecelZ=5,.slewAccelTimeZ=1,.slewDecelTimeZ=.5f,.slewAccelJerkZ=5,.slewDecelJerkZ=10,
         .rate=300,.angularAccel=1500,.alignStart=45,.alignFull=15,.exitSpeed=.6f,.settle=.3f,
         .blend=.2f,.hoverPitch=5,.pitchMin=-14,.pitchMax=14,.maxXY=7.0f,.maxZ=5,
-        .minZ=.3f,.deadbandXY=.02f,.deadbandZ=3,.dFilter=.05f,.tiltLow=45,.tiltLowSpeed=7,.tiltHighSpeed=13,.airflowComp=1,.rotorRadius=.25f,.uprightOnly=true};
+        .minZ=.3f,.deadbandXY=.02f,.deadbandZ=3,.integralMax=3,.tiltLow=45,.tiltLowSpeed=7,.tiltHighSpeed=13,.airflowComp=1,.rotorRadius=.25f,.uprightOnly=true};
 }
 static h3cInput_t upright(void) {
     return (h3cInput_t){.valid=true,.request=true,.dt=.005f,.pitch=5,.appliedPitch=5,
@@ -41,7 +41,7 @@ int main(void) {
     assert(s.mode==H3C_SLEW && s.accelLimit==3);
     i.cyclic[0]=0;i.pitch=5;i.v[0]=2;step(&s,&c,&i);
     assert(s.established && s.accelLimit==5 && s.mode==H3C_BRAKE);
-    assert(s.target[0]>0); // predictive endpoint, not position at final settling
+    assert(s.target[0]>0); // integrated reference, not a predicted endpoint
     // Start at measured velocity, use norm-based acceleration target.
     i=upright();i.v[0]=3;i.v[2]=4;h3cReset(&s);
     step(&s,&c,&i);assert(fabsf(s.accelLimit-5)<.001f);
@@ -69,7 +69,7 @@ int main(void) {
     assert(s.neutralCaptured && !s.neutralReady && s.mode==H3C_HOLD);
     i.pitch=8.5f;step(&s,&c,&i);assert(s.neutralReady && s.mode==H3C_HOLD);
     // No downward earth-frame thrust during initial upward braking; signed collective remains independent.
-    c=config();c.blend=0;c.kiZ=0;
+    c=config();c.blend=0;c.kiAxial=0;
     i=upright();i.v[2]=12;h3cReset(&s);step(&s,&c,&i);
     for(unsigned k=0;k<45;k++) step(&s,&c,&i);
     assert(s.sign==1 && s.thrust[2]>=0 && s.accelLimit==10);
@@ -81,7 +81,7 @@ int main(void) {
     i=upright();i.v[2]=60;h3cReset(&s);step(&s,&c,&i);
     for(unsigned k=0;k<100;k++) step(&s,&c,&i);
     assert(s.accelLimit==100 && s.thrust[2]>=0);
-    i.v[2]=-60;h3cReset(&s);step(&s,&c,&i);for(unsigned k=0;k<100;k++) step(&s,&c,&i);assert(s.pitch==14 && s.saturated);
+    i.v[2]=-60;h3cReset(&s);step(&s,&c,&i);for(unsigned k=0;k<100;k++) {i.p[2]+=i.v[2]*i.dt;step(&s,&c,&i);}assert(s.pitch==14 && s.saturated);
     c.brakingAccel=100.01f;h3cReset(&s);assert(!h3cStep(&s,&c,&i));
     c=config();c.brakingMin=11;assert(!h3cStep(&s,&c,&i));
     // Upright-only recovery retains alignment gating and rate limits.
@@ -92,14 +92,14 @@ int main(void) {
     assert(s.sign==-1 && s.pitch<0);
     i.request=false;assert(!h3cStep(&s,&c,&i));assert(!s.valid && s.mode==H3C_OFF);
     i=upright();i.valid=false;assert(!h3cStep(&s,&c,&i));
-    // Simplified vertical plant, 40% hover-reference error. PID must be able
+    // Simplified vertical plant, 20% hover-reference error. PID must be able
     // to command more than 2 m/s² equivalent thrust correction near hover.
-    c=config();i=upright();i.pitch=7;i.appliedPitch=7;h3cReset(&s);
+    c=config();i=upright();i.pitch=6;i.appliedPitch=6;h3cReset(&s);
     for(unsigned k=0;k<8000;k++) {
         step(&s,&c,&i);
-        i.a[2]=9.80665f*(s.pitch/7-1);i.v[2]+=i.a[2]*i.dt;i.p[2]+=i.v[2]*i.dt;i.appliedPitch=s.pitch;
+        i.a[2]=9.80665f*(s.pitch/6-1);i.v[2]+=i.a[2]*i.dt;i.p[2]+=i.v[2]*i.dt;i.appliedPitch=s.pitch;
     }
-    assert(s.established && fabsf(i.v[2])<.02f && fabsf(s.pitch-7)<.03f && s.integral[2]>3);
+    assert(s.established && fabsf(i.v[2])<.02f && fabsf(s.pitch-6)<.03f && s.integral[2]>1 && s.integral[2]<=3);
     // Normal tracking error never re-enters ALIGN or attenuates collective.
     c=config();i=upright();h3cReset(&s);
     for(unsigned k=0;k<300;k++) step(&s,&c,&i);
@@ -111,12 +111,12 @@ int main(void) {
     c=config();i=upright();h3cReset(&s);
     for(unsigned k=0;k<300;k++) step(&s,&c,&i);
     i.p[2]=1;i.cyclic[0]=.5f;step(&s,&c,&i);
-    assert(s.mode==H3C_SLEW && s.slewPending==1 && s.target[2]==0 && s.vref[2]<0);
+    assert(s.mode==H3C_SLEW && s.target[2]==0 && s.vref[2]==0 && s.accel[2]<-3.9f);
     i.cyclic[0]=0;i.p[2]=0;step(&s,&c,&i);const float endpoint=s.target[0];
     for(unsigned k=0;k<300;k++) step(&s,&c,&i);
     assert(s.mode==H3C_HOLD && fabsf(s.target[0]-endpoint)<.01f && s.target[2]==0);
     i.p[0]=3;i.pitch=10;step(&s,&c,&i);
-    assert(s.mode==H3C_SLEW && s.slewPending==2 && fabsf(s.target[0]-endpoint)<.01f && s.targetAccel[0]<0);
+    assert(s.mode==H3C_SLEW && fabsf(s.target[0]-endpoint)<.01f && s.targetAccel[0]==0 && s.accel[0]<-2.9f);
     // Reference integration and jerk continuity during stick reversals.
     i=upright();h3cReset(&s);
     for(unsigned k=0;k<300;k++) step(&s,&c,&i);
@@ -128,20 +128,32 @@ int main(void) {
     // Clipped thrust permits orthogonal integral growth and blocks outward growth.
     i=upright();h3cReset(&s);c.blend=0;
     for(unsigned k=0;k<300;k++) step(&s,&c,&i);
-    s.integral[2]=100;i.v[0]=-1;i.v[2]=-1;
+    c.integralMax=100;s.integral[2]=50;i.p[0]=-1;i.p[2]=-1;
     const float oldZ=s.integral[2];step(&s,&c,&i);
     assert(s.limitFlags&H3C_LIMIT_COLLECTIVE);
     assert(s.integral[0]>0 && s.integral[2]<=oldZ+.001f);
     // RPM reference capture and dynamic gain; no change to reference on RPM switch.
     c=config();i=upright();i.rpm=2000;h3cReset(&s);for(unsigned k=0;k<300;k++) step(&s,&c,&i);
     i.rpm=2500;step(&s,&c,&i);assert(s.rpmReference==2000 && fabsf(s.rpmScale-1.5625f)<.001f && fabsf(s.pitch-3.2f)<.01f);
-    // D feedback filter is initialized at engagement and tracks a subsequent step.
-    i=upright();h3cReset(&s);step(&s,&c,&i);i.a[0]=10;step(&s,&c,&i);assert(s.dAccel[0]>0 && s.dAccel[0]<2);
+    // Direct velocity-error D and mainshaft gain projection.
+    i=upright();h3cReset(&s);for(unsigned k=0;k<300;k++) step(&s,&c,&i);
+    i.v[0]=1;step(&s,&c,&i);assert(fabsf(s.accel[0]+2)<.001f);
+    i.v[0]=0;i.p[2]=-1;step(&s,&c,&i);assert(fabsf(s.accel[2]-4)<.001f);
+    i.r[0][0]=0.70710678f;i.r[0][2]=0.70710678f;i.r[2][0]=-.70710678f;i.r[2][2]=.70710678f;
+    step(&s,&c,&i);assert(fabsf(s.accel[0]-1.5f)<.002f && fabsf(s.accel[2]-2.5015f)<.002f);
+    // A stalled slew cannot accumulate position backlog; hold must not move.
+    i=upright();h3cReset(&s);for(unsigned k=0;k<300;k++) step(&s,&c,&i);
+    i.cyclic[0]=.02f+.98f*3/7;
+    for(unsigned k=0;k<2400;k++) step(&s,&c,&i);
+    assert(fabsf(s.refPosition[0]-1.8f)<.01f && magnitude(s.integral)<=3.001f);
+    i.cyclic[0]=0;for(unsigned k=0;k<2400;k++) step(&s,&c,&i);
+    assert(s.mode==H3C_HOLD);float fixed=s.refPosition[0];i.p[0]+=10;
+    step(&s,&c,&i);assert(s.refPosition[0]==fixed);
     // Tilt envelope caps only the target relative to the recovery pole.
     i=upright();h3cReset(&s);for(unsigned k=0;k<300;k++) step(&s,&c,&i);
     s.integral[0]=100;step(&s,&c,&i);assert(s.tiltLimit==45 && s.axisTarget[2]>.70f && (s.limitFlags&H3C_LIMIT_TILT));
     // Upright entry cannot latch inverted, even when force points sideways.
     c.uprightOnly=false;i=upright();i.v[0]=20;h3cReset(&s);step(&s,&c,&i);assert(s.sign==1);
-    puts("GPS Hold v0.9 trajectory, slew, neutral, recovery, jerk, axis hold and anti-windup checks passed");
+    puts("GPS Hold v0.10 trajectory, slew, neutral, recovery, jerk, axis hold and anti-windup checks passed");
 }
 

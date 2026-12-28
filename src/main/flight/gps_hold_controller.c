@@ -1,4 +1,4 @@
-// GPL-3.0-or-later. GPS Hold v0.9. No motor or governor commands.
+// GPL-3.0-or-later. GPS Hold v0.10. No motor or governor commands.
 #include "platform.h"
 #if defined(USE_GPS_HOLD) || defined(GPS_HOLD_CONTROLLER_HOST_TEST)
 #include "flight/gps_hold_controller.h"
@@ -18,21 +18,16 @@ static bool limit3(float v[3],float max) {
     for(unsigned j=0;j<3;j++) v[j]*=scale;
     return true;
 }
-static bool limitXY(float v[3],float max) {
-    const float len=hypotf(v[0],v[1]);
-    if (len<=max || len<=1e-6f) return false;
-    v[0]*=max/len; v[1]*=max/len; return true;
-}
 void h3cReset(h3cState_t *s) { memset(s,0,sizeof(*s)); }
 static bool configOK(const h3cConfig_t *c) {
-    const float values[]={c->kpPos,c->kp,c->ki,c->kd,c->kpZ,c->kiZ,c->kdZ,c->brakingAccel,c->brakingMin,c->brakingTime,c->slewAccel,c->jerk,c->rate,c->angularAccel,
+    const float values[]={c->trackingTolerance,c->kpRadial,c->kiRadial,c->kdRadial,c->kpAxial,c->kiAxial,c->kdAxial,c->brakingAccel,c->brakingMin,c->brakingTime,c->slewAccel,c->jerk,c->rate,c->angularAccel,
         c->alignStart,c->alignFull,c->exitSpeed,c->settle,c->blend,c->hoverPitch,
         c->pitchMin,c->pitchMax,c->maxXY,c->maxZ,c->minZ,c->deadbandXY,c->deadbandZ,
         c->slewDecel,c->slewAccelTime,c->slewDecelTime,c->slewAccelJerk,c->slewDecelJerk,c->accelFF,
         c->slewAccelZ,c->slewDecelZ,c->slewAccelTimeZ,c->slewDecelTimeZ,c->slewAccelJerkZ,c->slewDecelJerkZ,
-        c->dFilter,c->tiltLow,c->tiltLowSpeed,c->tiltHighSpeed,c->airflowComp,c->rotorRadius};
+        c->integralMax,c->tiltLow,c->tiltLowSpeed,c->tiltHighSpeed,c->airflowComp,c->rotorRadius};
     for(unsigned j=0;j<sizeof(values)/sizeof(values[0]);j++) if(!gpsHoldImuFinite(values[j])) return false;
-    return c->kpPos>0&&c->kp>0&&c->ki>=0&&c->kd>=0&&c->kpZ>0&&c->kiZ>=0&&c->kdZ>=0&&c->brakingAccel>0&&c->slewAccel>0&&
+    return c->trackingTolerance>=0&&c->trackingTolerance<=1&&c->kpRadial>0&&c->kiRadial>=0&&c->kdRadial>=0&&c->kpAxial>0&&c->kiAxial>=0&&c->kdAxial>=0&&c->brakingAccel>0&&c->slewAccel>0&&
         c->jerk>0 && c->brakingMin>=0 && c->brakingMin<=c->brakingAccel && c->brakingTime>0 && c->brakingAccel<=100.0f&&c->slewAccel<=100.0f&&c->rate>0&&c->angularAccel>0&&c->alignStart<=90&&
         c->alignFull>=0&&c->alignFull<c->alignStart&&c->exitSpeed>0&&c->settle>0&&c->blend>=0&&
         c->hoverPitch>0&&c->pitchMin<0&&c->pitchMax>0&&c->pitchMin<=-c->hoverPitch&&
@@ -42,7 +37,7 @@ static bool configOK(const h3cConfig_t *c) {
         c->slewAccelJerk>=0 && c->slewDecelJerk>=0 && c->accelFF>=0 && c->accelFF<=10 &&
         c->slewAccelZ>=0 && c->slewAccelZ<=100 && c->slewDecelZ>=0 && c->slewDecelZ<=100 &&
         c->slewAccelTimeZ>=0 && c->slewDecelTimeZ>=0 && c->slewAccelJerkZ>=0 && c->slewDecelJerkZ>=0 &&
-        c->dFilter>=0 && c->tiltLow>=0 && c->tiltLow<=90 && c->tiltLowSpeed>=0 &&
+        c->integralMax>=0 && c->tiltLow>=0 && c->tiltLow<=90 && c->tiltLowSpeed>=0 &&
         c->tiltHighSpeed>c->tiltLowSpeed && c->airflowComp>=0 && c->airflowComp<=1 && c->rotorRadius>0;
 }
 static float brakeLimit(const h3cConfig_t *c,const h3cInput_t *i) { return fminf(c->brakingAccel,fmaxf(c->brakingMin,norm(i->v)/c->brakingTime)); }
@@ -109,75 +104,30 @@ static float h3cSlewJerk(const h3cConfig_t *c,bool decel,bool vertical) {
     const float cap=configured>0?configured:c->jerk;
     return ramp>0?fminf(cap,limit/ramp):cap;
 }
-// For a collinear stop use the discrete trajectory's effective deceleration
-// and jerk. For simultaneous non-collinear motion the integrated reference
-// terminal position below corrects the initial prediction, not GPS recapture.
-static void predictStop(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,unsigned first,unsigned end) {
-    float v[3]={0},a[3]={0};
-    for(unsigned j=first;j<end;j++){v[j]=s->vref[j];a[j]=s->targetAccel[j];}
-    const float speed=norm(v);
-    float dir[3]={0},along=0;
-    if(speed>1e-5f) for(unsigned j=first;j<end;j++) dir[j]=v[j]/speed;
-    else {const float m=norm(a);if(m>1e-5f) for(unsigned j=first;j<end;j++) dir[j]=a[j]/m;}
-    for(unsigned j=first;j<end;j++) along+=dir[j]*a[j];
-    const float J=h3cSlewJerk(c,true,first==2);
-    const float peak=fminf(h3cSlewLimit(c,true,first==2),sqrtf(fmaxf(0,J*speed+0.5f*along*along)));
-    const float t1=fmaxf(0,(along+peak)/J),t3=peak/J;
-    float distance=speed*t1+0.5f*along*t1*t1-J*t1*t1*t1/6;
-    float vs=speed+along*t1-0.5f*J*t1*t1;
-    if(along<0 && speed<along*along/(2*J)) {
-        const float t=-along/J;
-        distance=speed*t+0.5f*along*t*t+J*t*t*t/6;
-    } else if(peak>1e-6f) {
-        const float t2=fmaxf(0,(vs-0.5f*peak*t3)/peak);
-        distance+=vs*t2-0.5f*peak*t2*t2;
-        vs-=peak*t2;
-        distance+=vs*t3-0.5f*peak*t3*t3+J*t3*t3*t3/6;
-    }
-    for(unsigned j=first;j<end;j++) {
-        s->target[j]=i->p[j]+dir[j]*distance;
-        s->refPosition[j]=i->p[j];
-    }
+static float dot3(const float a[3],const float b[3]) {
+    return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 }
-static void referenceGoal(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,
-                          const float pilotV[3],float goal[3]) {
-    const bool xy= !c->verticalOnly && hypotf(pilotV[0],pilotV[1])>1e-5f;
-    const bool z= fabsf(pilotV[2])>1e-5f;
-    if(s->mode==H3C_ALIGN) return;
-    if(!s->established) {
-        if(xy||z) {s->initialSlew=true;s->mode=H3C_SLEW;s->settled=0;memcpy(goal,pilotV,3*sizeof(float));}
-        else if(s->mode==H3C_SLEW) {s->mode=H3C_BRAKE;s->settled=0;}
-        return;
-    }
-    for(unsigned group=0;group<2;group++) {
-        if(group==0 && c->verticalOnly) continue;
-        const unsigned first=group?2:0, end=group?3:2;
-        const uint8_t bit=(uint8_t)(1U<<group);
-        const bool commanded=group?z:xy;
-        if(commanded) {
-            if(!(s->slewCommanded&bit)) for(unsigned j=first;j<end;j++) s->refPosition[j]=i->p[j];
-            s->slewCommanded|=bit;s->slewPending|=bit;s->slewSettled[group]=0;
-            for(unsigned j=first;j<end;j++) {goal[j]=pilotV[j];s->target[j]=s->refPosition[j];}
-        } else {
-            if(s->slewCommanded&bit) {predictStop(s,c,i,first,end);s->slewCommanded&=(uint8_t)~bit;}
-            if(s->slewPending&bit) {
-                const float speed=group?fabsf(i->v[2]):hypotf(i->v[0],i->v[1]);
-                const float refSpeed=group?fabsf(s->vref[2]):hypotf(s->vref[0],s->vref[1]);
-                const float refAccel=group?fabsf(s->targetAccel[2]):hypotf(s->targetAccel[0],s->targetAccel[1]);
-                if(speed<c->exitSpeed && refSpeed<c->exitSpeed && refAccel<=h3cSlewJerk(c,true,group!=0)*i->dt && refSpeed<=0.001f) s->slewSettled[group]+=i->dt;
-                else s->slewSettled[group]=0;
-                if(s->slewSettled[group]>=c->settle) {
-                    // Use the integrated stopping trajectory endpoint, not measured position.
-                    for(unsigned j=first;j<end;j++) s->target[j]=s->refPosition[j];
-                    s->slewPending&=(uint8_t)~bit;s->slewSettled[group]=0;
-                }
-            }
-            if(!(s->slewPending&bit))
-                for(unsigned j=first;j<end;j++) goal[j]=c->kpPos*(s->target[j]-i->p[j]);
-        }
-    }
-    limitXY(goal,c->maxXY); goal[2]=clamp(goal[2],-c->maxZ,c->maxZ);
-    s->mode=(xy||z)?H3C_SLEW:s->slewPending?H3C_BRAKE:H3C_HOLD;
+static void gainVector(const h3cInput_t *i,const float error[3],float radial,float axial,float out[3]) {
+    const float shaft[3]={i->r[0][2],i->r[1][2],i->r[2][2]};
+    const float k=(axial-radial)*dot3(error,shaft);
+    for(unsigned j=0;j<3;j++) out[j]=radial*error[j]+k*shaft[j];
+}
+// Clamp only along the commanded 3D direction, never the lateral path.
+// Scalar projected P/D gives equivalent corrective velocity along that direction.
+// A zero effective D has no finite velocity equivalence, so skip the clamp.
+static void adaptReference(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,const float pilotV[3]) {
+    const float speed=norm(pilotV);
+    if(c->trackingTolerance<=0 || speed<1e-5f) return;
+    float dir[3],error[3];
+    for(unsigned j=0;j<3;j++){dir[j]=pilotV[j]/speed;error[j]=s->refPosition[j]-i->p[j];}
+    if(dot3(s->vref,dir)<=0) return; // don't clamp opposite a reversing trajectory
+    const float shaft[3]={i->r[0][2],i->r[1][2],i->r[2][2]};
+    const float axial=dot3(dir,shaft),w=axial*axial;
+    const float kp=c->kpRadial+(c->kpAxial-c->kpRadial)*w;
+    const float kd=c->kdRadial+(c->kdAxial-c->kdRadial)*w;
+    if(kd<=1e-6f || kp<=1e-6f) return;
+    const float excess=dot3(error,dir)-c->trackingTolerance*speed*kd/kp;
+    if(excess>0) for(unsigned j=0;j<3;j++) s->refPosition[j]-=excess*dir[j];
 }
 // Common velocity/acceleration trajectory. The acceleration envelope is a
 // target: if it falls abruptly, jerk continuity takes precedence while the
@@ -204,7 +154,7 @@ static void referenceStepMasked(h3cState_t *s,const h3cConfig_t *c,const h3cInpu
     const float distance=norm(dv);
     // Select the motion envelope only for this group.
     bool decel=dot<0;
-    if(normal && s->established && (s->slewPending & ~s->slewCommanded & (vertical?H3C_Z_GROUP:H3C_XY_GROUP))) decel=true;
+
     const float aLimit=normal?h3cSlewLimit(c,decel,vertical):s->established?c->slewAccel:brakeLimit(c,i);
     const float jerk=normal?h3cSlewJerk(c,decel,vertical):c->jerk;
     if(mask&3U) s->trajectoryJerkGroup[0]=jerk;
@@ -212,6 +162,19 @@ static void referenceStepMasked(h3cState_t *s,const h3cConfig_t *c,const h3cInpu
     s->trajectoryJerk=fmaxf(s->trajectoryJerk,jerk);
     s->trajectoryDecel|=normal&&decel;
     s->accelLimit=fmaxf(s->accelLimit,aLimit);
+    // Snap only a tiny terminal remainder, with an acceleration change
+    // within the current jerk budget. The fixed hold reference is then exact.
+    float v2=0,a2=0,g2=0;
+    for(unsigned j=0;j<3;j++) if(mask&(1U<<j)) {
+        v2+=s->vref[j]*s->vref[j];a2+=s->targetAccel[j]*s->targetAccel[j];g2+=goal[j]*goal[j];
+    }
+    if(g2<1e-12f && sqrtf(v2)<=jerk*dt*dt && sqrtf(a2)<=jerk*dt) {
+        for(unsigned j=0;j<3;j++) if(mask&(1U<<j)) {
+            s->refPosition[j]+=.5f*s->vref[j]*dt;
+            s->vref[j]=s->targetAccel[j]=0;
+        }
+        return;
+    }
     if(distance>1e-7f) {
         const float amag=fminf(aLimit,fminf((normal?sqrtf(2*jerk*distance+0.25f*jerk*jerk*dt*dt)-0.5f*jerk*dt:sqrtf(2*jerk*distance)),distance/dt));
         if(amag<distance/dt) s->limitFlags|=H3C_LIMIT_TARGET;
@@ -224,31 +187,21 @@ static void referenceStepMasked(h3cState_t *s,const h3cConfig_t *c,const h3cInpu
         s->targetAccel[j]+=da[j];
         const float v0=s->vref[j];
         s->vref[j]+=(old+s->targetAccel[j])*0.5f*dt;
-        if(!s->established || (s->slewPending&(j==2?H3C_Z_GROUP:H3C_XY_GROUP)))
-            s->refPosition[j]+=(v0+s->vref[j])*0.5f*dt;
-        else s->refPosition[j]=s->target[j];
+        s->refPosition[j]+=(v0+s->vref[j])*0.5f*dt;
     }
 }
-// Retain the original common XYZ path for initial braking and pure hold.
-// Once pilot slew is requested, each moving group has its own envelope.
-// Held corrections remain responsive, without consuming the slew budget.
+// Initial recovery uses the common braking envelope. Normal commanded
+// motion uses independent earth-frame limits but a single reference vector.
 static void referenceStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,
                           const float goal[3]) {
-    enum { XY_AXES=3, Z_AXIS=4, ALL_AXES=7 };
     s->trajectoryJerk=0;s->accelLimit=0;s->trajectoryDecel=false;
-    s->trajectorySplit=false;
-    if(!s->established && !(s->initialSlew||s->mode==H3C_SLEW)) {
-        referenceStepMasked(s,c,i,goal,ALL_AXES,false);
-        return;
+    s->trajectorySplit=s->established||s->initialSlew;
+    if(!s->trajectorySplit) referenceStepMasked(s,c,i,goal,7,false);
+    else {
+        referenceStepMasked(s,c,i,goal,3,true);
+        referenceStepMasked(s,c,i,goal,4,true);
     }
-    const unsigned moving=!s->established?ALL_AXES:
-                          (((s->slewPending&H3C_XY_GROUP)?XY_AXES:0)|
-                           ((s->slewPending&H3C_Z_GROUP)?Z_AXIS:0));
-    const unsigned held=ALL_AXES^moving;
-    s->trajectorySplit=moving!=0;
-    if(held) referenceStepMasked(s,c,i,goal,held,false);
-    if(moving&XY_AXES) referenceStepMasked(s,c,i,goal,XY_AXES,true);
-    if(moving&Z_AXIS) referenceStepMasked(s,c,i,goal,Z_AXIS,true);
+
 }
 bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     if(!i->request||!configOK(c)||!inputOK(i)) { h3cReset(s); return false; }
@@ -257,7 +210,6 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
         s->sign=c->uprightOnly||i->r[2][2]>=-1e-6f?1:-1;
         s->rpmReference=i->rpm;
         memcpy(s->refPosition,i->p,sizeof(s->refPosition));
-        memcpy(s->dAccel,i->a,sizeof(s->dAccel));
         s->hover=c->hoverPitch;
         s->neutralPitch=s->hover*s->sign;
         s->engagePitch=i->pitch;
@@ -290,29 +242,33 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
         if(!s->neutralReady) pilotV[2]=0;
     }
     float goal[3]={0};
-    referenceGoal(s,c,i,pilotV,goal);
+    const bool aligning=s->mode==H3C_ALIGN;
+    const bool commanded=!aligning && norm(pilotV)>1e-5f;
+    if(commanded) {
+        s->initialSlew=true;
+        s->mode=H3C_SLEW;
+        memcpy(goal,pilotV,sizeof(goal));
+    } else if(!aligning && (norm(s->vref)>1e-6f || norm(s->targetAccel)>1e-6f || !s->established)) s->mode=H3C_BRAKE;
+    else if(!aligning) s->mode=H3C_HOLD;
     if(c->verticalOnly) goal[0]=goal[1]=0;
     referenceStep(s,c,i,goal);
-    // Feedforward only while a group follows a braking/slew trajectory.
-    // Held axes rely on PID feedback, not artificial position-correction acceleration.
-    float ff[3];const float alpha=dt/(c->dFilter+dt);
+    // ALIGN cannot reliably track position; begin brake from the current
+    // measured position while retaining the continuous velocity trajectory.
+    if(aligning) memcpy(s->refPosition,i->p,sizeof(s->refPosition));
+    if(commanded) adaptReference(s,c,i,pilotV);
+    memcpy(s->target,s->refPosition,sizeof(s->target));
+    float ep[3],ev[3],pTerm[3],dTerm[3],iRate[3],candidateI[3],raw[3];
     for(unsigned j=0;j<3;j++) {
-        const bool moving=!s->established || (s->slewPending&(j==2?H3C_Z_GROUP:H3C_XY_GROUP));
-        ff[j]=(moving?c->accelFF*s->targetAccel[j]:0)-s->feedforward[j];
-        s->dAccel[j]+=alpha*(i->a[j]-s->dAccel[j]);
+        ep[j]=s->refPosition[j]-i->p[j];ev[j]=s->vref[j]-i->v[j];
+        s->feedforward[j]=c->accelFF*s->targetAccel[j];
     }
-    if(s->trajectorySplit) {
-        limitXY(ff,s->trajectoryJerkGroup[0]*dt*c->accelFF);
-        const float maxZ=s->trajectoryJerkGroup[1]*dt*c->accelFF;
-        ff[2]=clamp(ff[2],-maxZ,maxZ);
-    } else limit3(ff,s->trajectoryJerk*dt*c->accelFF);
-    for(unsigned j=0;j<3;j++){s->feedforward[j]+=ff[j];ff[j]=s->feedforward[j];}
-    float error[3], candidateI[3], raw[3];
+    gainVector(i,ep,c->kpRadial,c->kpAxial,pTerm);
+    gainVector(i,ev,c->kdRadial,c->kdAxial,dTerm);
+    gainVector(i,ep,c->kiRadial,c->kiAxial,iRate);
     for(unsigned j=0;j<3;j++) {
-        error[j]=s->vref[j]-i->v[j];
-        candidateI[j]=s->integral[j]+(j==2?c->kiZ:c->ki)*error[j]*dt;
+        candidateI[j]=s->integral[j]+iRate[j]*dt;
+        raw[j]=pTerm[j]+dTerm[j]+s->integral[j]+s->feedforward[j];
     }
-    for(unsigned j=0;j<3;j++) raw[j]=(j==2?c->kpZ:c->kp)*error[j]+s->integral[j]-(j==2?c->kdZ:c->kd)*s->dAccel[j]+ff[j];
     if(c->verticalOnly) raw[0]=raw[1]=candidateI[0]=candidateI[1]=0;
     bool saturated=false;
     memcpy(s->accel,raw,sizeof(raw));
@@ -376,12 +332,14 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     // Physical thrust clipping: remove only the integral increment that
     // pushes farther along the saturated force vector. Permit orthogonal
     // and unwinding corrections. ALIGN/blend retain existing gating.
-    if(s->mode==H3C_ALIGN) memset(s->integral,0,sizeof(s->integral));
+    if(aligning) memset(s->integral,0,sizeof(s->integral));
     else if(!(s->limitFlags&(H3C_LIMIT_ALIGNMENT|H3C_LIMIT_BLEND))) {
-        if((s->limitFlags&H3C_LIMIT_COLLECTIVE) && thrust>0.01f) {
-            float dot=0;
-            for(unsigned j=0;j<3;j++) dot+=(candidateI[j]-s->integral[j])*s->thrust[j];
-            if(dot>0) for(unsigned j=0;j<3;j++) candidateI[j]-=dot*s->thrust[j]/(thrust*thrust);
+        if(s->limitFlags&H3C_LIMIT_COLLECTIVE) {
+            const float shaft[3]={i->r[0][2],i->r[1][2],i->r[2][2]};
+            float component=0;
+            for(unsigned j=0;j<3;j++) component+=(candidateI[j]-s->integral[j])*shaft[j];
+            if(component*(requestedPitch-achievable)>0)
+                for(unsigned j=0;j<3;j++) candidateI[j]-=component*shaft[j];
         }
         if(s->limitFlags&H3C_LIMIT_TILT) {
             // Freeze only the component of the increment pushing beyond the
@@ -392,20 +350,21 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
             const float r=norm(residual);
             if(dot>0 && r>1e-5f) for(unsigned j=0;j<3;j++) candidateI[j]-=dot*residual[j]/(r*r);
         }
+        if(c->verticalOnly) candidateI[0]=candidateI[1]=0;
+        limit3(candidateI,c->integralMax);
         memcpy(s->integral,candidateI,sizeof(candidateI));
     }
     s->saturated=saturated;
     if(s->mode==H3C_BRAKE && !s->established) {
         const float speed=c->verticalOnly?fabsf(i->v[2]):norm(i->v);
-        if(speed<c->exitSpeed&&norm(s->vref)<c->exitSpeed&&s->alignment<=c->alignFull) s->settled+=dt;
+        if(speed<c->exitSpeed&&norm(s->vref)<1e-6f&&norm(s->targetAccel)<1e-6f&&s->alignment<=c->alignFull) s->settled+=dt;
         else s->settled=0;
         if(s->settled>=c->settle) {
-            memcpy(s->target,i->p,sizeof(s->target));
-            memcpy(s->refPosition,i->p,sizeof(s->refPosition));
-            s->mode=H3C_HOLD;s->established=true;
-            }
+            s->established=true;
+            if(norm(s->vref)<1e-6f && norm(s->targetAccel)<1e-6f) s->mode=H3C_HOLD;
+        }
     }
-    s->valid=finiteVec(s->vref)&&finiteVec(s->targetAccel)&&finiteVec(s->integral)&&finiteVec(s->accel)&&finiteVec(s->thrust)&&gpsHoldImuFinite(s->rate[0])&&
+    s->valid=finiteVec(s->refPosition)&&finiteVec(s->vref)&&finiteVec(s->targetAccel)&&finiteVec(s->integral)&&finiteVec(s->accel)&&finiteVec(s->thrust)&&gpsHoldImuFinite(s->rate[0])&&
         gpsHoldImuFinite(s->rate[1])&&gpsHoldImuFinite(s->pitch);
     if(!s->valid) h3cReset(s);
     return s->valid;
@@ -486,9 +445,9 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     float lo,hi;
     if(!gpsHoldPitchBounds(applyRatesCurve(FD_COLL,-1),applyRatesCurve(FD_COLL,1),mix->min,mix->max,&lo,&hi)) {invalidate();return;}
     h3cConfig_t c={
-        .kpPos=applied.pos_kp*.01f,.kp=applied.vel_kp*.01f,
-        .ki=applied.vel_ki*.01f,.kd=applied.vel_kd*.01f,
-        .kpZ=applied.vel_z_kp*.01f,.kiZ=applied.vel_z_ki*.01f,.kdZ=applied.vel_z_kd*.01f,
+        .trackingTolerance=applied.slew_tracking_tolerance_pct*.01f,
+        .kpRadial=applied.radial_kp_x100*.01f,.kiRadial=applied.radial_ki_x100*.01f,.kdRadial=applied.radial_kd_x100*.01f,
+        .kpAxial=applied.axial_kp_x100*.01f,.kiAxial=applied.axial_ki_x100*.01f,.kdAxial=applied.axial_kd_x100*.01f,
         .brakingAccel=applied.braking_accel_max_x10*.1f,.brakingMin=applied.braking_accel_min_x10*.1f,.brakingTime=applied.braking_time_ms*.001f,
         .slewAccel=applied.slew_horz_accel_x10*.1f,.jerk=applied.braking_jerk_x10*.1f,
         .slewDecel=applied.slew_horz_decel_x10*.1f,.slewAccelTime=applied.slew_horz_accel_time_x10*.1f,.slewDecelTime=applied.slew_horz_decel_time_x10*.1f,
@@ -505,7 +464,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
         .pitchMin=lo,.pitchMax=hi,
         .maxXY=applied.max_horz_slew_velocity_x10*.1f,.maxZ=applied.max_vert_slew_velocity_x10*.1f,.minZ=applied.min_vert_slew_velocity_x_10*.1f,
         .deadbandXY=applied.cyclic_deadband_pct*.01f,.deadbandZ=applied.collective_deadband_x_10*.1f,
-        .dFilter=applied.d_filter_ms*.001f,.tiltLow=applied.tilt_low_deg,
+        .integralMax=applied.integral_accel_max_x10*.1f,.tiltLow=applied.tilt_low_deg,
         .tiltLowSpeed=applied.tilt_low_speed_x10*.1f,.tiltHighSpeed=applied.tilt_high_speed_x10*.1f,
         .airflowComp=applied.airflow_comp_pct*.01f,.rotorRadius=applied.rotor_radius_mm*.001f,
         .uprightOnly=applied.upright_only,.verticalOnly=applied.vertical_only

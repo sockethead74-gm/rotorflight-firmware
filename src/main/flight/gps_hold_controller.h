@@ -1,14 +1,14 @@
-// GPL-3.0-or-later. GPS Hold v0.9, controller core and flight adapter.
+// GPL-3.0-or-later. GPS Hold v0.10, controller core and flight adapter.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 typedef enum { H3C_OFF, H3C_ALIGN, H3C_BRAKE, H3C_HOLD, H3C_SLEW } h3cMode_t;
 typedef struct {
-    float kpPos,kp,ki,kd,kpZ,kiZ,kdZ,brakingAccel,brakingMin,brakingTime,slewAccel,jerk,rate,angularAccel,alignStart,alignFull,exitSpeed,settle,blend;
+    float trackingTolerance,kpRadial,kiRadial,kdRadial,kpAxial,kiAxial,kdAxial,brakingAccel,brakingMin,brakingTime,slewAccel,jerk,rate,angularAccel,alignStart,alignFull,exitSpeed,settle,blend;
     float slewDecel,slewAccelTime,slewDecelTime,slewAccelJerk,slewDecelJerk,accelFF;
     float slewAccelZ,slewDecelZ,slewAccelTimeZ,slewDecelTimeZ,slewAccelJerkZ,slewDecelJerkZ;
     float hoverPitch,pitchMin,pitchMax,maxXY,maxZ,minZ,deadbandXY,deadbandZ;
-    float dFilter,tiltLow,tiltLowSpeed,tiltHighSpeed,airflowComp,rotorRadius;
+    float integralMax,tiltLow,tiltLowSpeed,tiltHighSpeed,airflowComp,rotorRadius;
     bool uprightOnly,verticalOnly;
 } h3cConfig_t;
 typedef struct {
@@ -32,12 +32,9 @@ typedef struct {
     float targetAccel[3],accelLimit,trajectoryJerk;
     bool trajectoryDecel,trajectorySplit;
     float trajectoryJerkGroup[2];
-    float refPosition[3],dAccel[3],axisTarget[3],feedforward[3],tiltLimit,airflowPitch,rpmReference,rpmScale,currentRpm;
+    float refPosition[3],axisTarget[3],feedforward[3],tiltLimit,airflowPitch,rpmReference,rpmScale,currentRpm;
     uint32_t limitFlags;
-    uint8_t slewCommanded;
     bool initialSlew;
-    uint8_t slewPending; // XY/Z groups awaiting independent recapture after initial XYZ capture
-    float slewSettled[2];
     bool neutralCaptured;
     bool established, neutralReady, saturated, valid;
 } h3cState_t;

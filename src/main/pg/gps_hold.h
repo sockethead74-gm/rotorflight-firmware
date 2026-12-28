@@ -1,4 +1,4 @@
-// GPL-3.0-or-later. GPS Hold v0.9 settings; integer CLI storage, SI controller internals.
+// GPL-3.0-or-later. GPS Hold v0.10 settings; integer CLI storage, SI controller internals.
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
@@ -17,13 +17,13 @@ typedef struct {
     uint16_t sensor_delay_ms;
     int16_t declination_deg;
     uint16_t baro_drift_tau_s;
-    uint16_t pos_kp;
-    uint16_t vel_kp;
-    uint16_t vel_ki;
-    uint16_t vel_kd;
-    uint16_t vel_z_kp;
-    uint16_t vel_z_ki;
-    uint16_t vel_z_kd;
+    uint16_t slew_tracking_tolerance_pct;
+    uint16_t radial_kp_x100;
+    uint16_t radial_ki_x100;
+    uint16_t radial_kd_x100;
+    uint16_t axial_kp_x100;
+    uint16_t axial_ki_x100;
+    uint16_t axial_kd_x100;
     uint16_t braking_accel_max_x10;
     uint16_t braking_accel_min_x10;
     uint16_t slew_horz_accel_x10;
@@ -42,7 +42,7 @@ typedef struct {
     uint16_t collective_deadband_x_10;
     uint16_t cyclic_deadband_pct;
     uint32_t braking_jerk_x10; // tenths of m/s^3
-    uint16_t d_filter_ms;
+    uint16_t integral_accel_max_x10;
     uint16_t tilt_low_deg;
     uint32_t tilt_low_speed_x10;
     uint32_t tilt_high_speed_x10;
@@ -80,16 +80,16 @@ static inline bool gpsHoldConfigValid(const gpsHoldConfig_t *c, unsigned maxAux)
         c->declination_deg>=-180 &&
         c->declination_deg<=180 &&
         c->baro_drift_tau_s<=600 &&
-        c->pos_kp>=1 &&
-        c->pos_kp<=1000 &&
-        c->vel_kp>=1 &&
-        c->vel_kp<=1000 &&
-        c->vel_ki<=1000 &&
-        c->vel_kd<=1000 &&
-        c->vel_z_kp>=1 &&
-        c->vel_z_kp<=1000 &&
-        c->vel_z_ki<=1000 &&
-        c->vel_z_kd<=1000 &&
+        c->slew_tracking_tolerance_pct<=100 &&
+        c->radial_kp_x100>=1 &&
+        c->radial_kp_x100<=1000 &&
+        c->radial_ki_x100<=1000 &&
+        c->radial_kd_x100<=1000 &&
+        c->axial_kp_x100>=1 &&
+        c->axial_kp_x100<=1000 &&
+        c->axial_ki_x100<=1000 &&
+        c->axial_kd_x100<=1000 &&
+        c->integral_accel_max_x10<=1000 &&
         c->braking_accel_max_x10>=10 &&
         c->braking_accel_max_x10<=1000 &&
         c->braking_accel_min_x10<=1000 &&
@@ -151,13 +151,13 @@ static inline gpsHoldConfig_t gpsHoldDefaults(void) {
         .sensor_delay_ms=200,
         .declination_deg=0,
         .baro_drift_tau_s=0,
-        .pos_kp=100,
-        .vel_kp=200,
-        .vel_ki=60,
-        .vel_kd=26,
-        .vel_z_kp=150,
-        .vel_z_ki=196,
-        .vel_z_kd=0,
+        .slew_tracking_tolerance_pct=30,
+        .radial_kp_x100=100,
+        .radial_ki_x100=20,
+        .radial_kd_x100=200,
+        .axial_kp_x100=400,
+        .axial_ki_x100=30,
+        .axial_kd_x100=560,
         .braking_accel_max_x10=100,
         .braking_accel_min_x10=20,
         .slew_horz_accel_x10=20,
@@ -176,7 +176,7 @@ static inline gpsHoldConfig_t gpsHoldDefaults(void) {
         .collective_deadband_x_10=30,
         .cyclic_deadband_pct=2,
         .braking_jerk_x10=500,
-        .d_filter_ms=50,
+        .integral_accel_max_x10=30,
         .tilt_low_deg=45,
         .tilt_low_speed_x10=70,
         .tilt_high_speed_x10=130,

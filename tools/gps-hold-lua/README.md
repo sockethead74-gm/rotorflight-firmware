@@ -1,10 +1,5 @@
-# RF2 overlay for GPS Hold v0.9
-Install SCRIPTS into the matching Rotorflight 4.6 RF2 SD card installation. This is an overlay, not the entire stock RF2 distribution.
-Remove the old RF2/PAGES/unified_hold.lua, hold3d.lua and RF2/MSP/mspUnified.lua, msp3dHold.lua and their compiled .luac counterparts; remove cached compiled menu/UI scripts if necessary. The updated pages.lua replaces both entries with GPS Hold. Do not overwrite unrelated base scripts except for the named overlay files.
-The page requires the v0.9 firmware's GH9 protocol and rejects older firmware replies. Configure only disarmed. Save verifies the values after the atomic commit.
-
-Gains display as integer CLI values; range labels are read-only. GPS Hold v0.9 page title identifies the matching overlay.
-
-Raw numeric fields match CLI values; x10 denotes tenths of the displayed physical unit. Units and range are separate read-only labels on the same row. The editable value shows only the raw integer. No firmware change required.
-
-If the old page still appears, remove cached gps_hold.luac and pages.luac (if present), then restart the radio.
+# RF2 overlay for GPS Hold v0.10
+Install SCRIPTS onto the matching Rotorflight 4.6 RF2 SD card installation; this is not a full stock RF2 distribution. Remove cached gps_hold.luac and pages.luac if present, then restart the radio.
+Requires GH10 firmware; older versions are rejected. Configure disarmed. Save verifies the atomic MSP commit.
+Five columns: parameter, editable physical value, units, minimum, maximum. PID P is acceleration per metre (s^-2), I acceleration per metre-second (s^-3), D acceleration per m/s (s^-1). Gains are stored as hundredths in firmware and shown as decimals. Other scaled fields are shown in actual physical units (tenths). Tracking tolerance 0 disables adaptive slew; integral max 0 disables integral. With zero directional D no equivalent velocity can be computed so that directional clamp is skipped.
+New gains replace the v0.9 cascaded gains and D acceleration filter; migrating old EEPROM uses new PID defaults, preserving other tuning. The firmware has passed host tests, not radio-screen or flight validation.

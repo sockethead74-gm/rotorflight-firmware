@@ -1,4 +1,4 @@
--- GPL-3.0-or-later. GPS Hold v0.9 atomic configuration; raw CLI integers.
+-- GPL-3.0-or-later. GPS Hold v0.10 atomic configuration; raw CLI integers.
 local native={cmd=0x4F0A,fields={
     {key="gps_hold_active",kind="U8",min=0,max=1,default=0,title="Flight authority (0/1)",scale=1,unit="",section="Mode & Activation"},
     {key="gps_hold_upright_only",kind="U8",min=0,max=1,default=1,title="Upright only (0/1)",scale=1,unit="",section="Mode & Activation"},
@@ -10,13 +10,13 @@ local native={cmd=0x4F0A,fields={
     {key="gps_hold_sensor_delay_ms",kind="U16",min=0,max=300,default=200,title="Sensor delay",scale=1,unit=" ms",section="Sensor Fusion"},
     {key="gps_hold_declination_deg",kind="S16",min=-180,max=180,default=0,title="Declination",scale=1,unit=" deg",section="Sensor Fusion"},
     {key="gps_hold_baro_drift_tau_s",kind="U16",min=0,max=600,default=0,title="GPS altitude tau (0=off)",scale=1,unit=" s",section="Sensor Fusion"},
-    {key="gps_hold_pos_kp",kind="U16",min=1,max=1000,default=100,title="Position Kp",scale=1,unit="",section="Position & Velocity Gains"},
-    {key="gps_hold_vel_kp",kind="U16",min=1,max=1000,default=200,title="Horizontal Kp",scale=1,unit="",section="Position & Velocity Gains"},
-    {key="gps_hold_vel_ki",kind="U16",min=0,max=1000,default=60,title="Horizontal Ki",scale=1,unit="",section="Position & Velocity Gains"},
-    {key="gps_hold_vel_kd",kind="U16",min=0,max=1000,default=26,title="Horizontal Kd",scale=1,unit="",section="Position & Velocity Gains"},
-    {key="gps_hold_vel_z_kp",kind="U16",min=1,max=1000,default=150,title="Vertical Kp",scale=1,unit="",section="Position & Velocity Gains"},
-    {key="gps_hold_vel_z_ki",kind="U16",min=0,max=1000,default=196,title="Vertical Ki",scale=1,unit="",section="Position & Velocity Gains"},
-    {key="gps_hold_vel_z_kd",kind="U16",min=0,max=1000,default=0,title="Vertical Kd",scale=1,unit="",section="Position & Velocity Gains"},
+    {key="gps_hold_slew_tracking_tolerance_pct",kind="U16",min=0,max=100,default=30,title="Tracking tolerance",scale=1,unit="%",section="Position PID"},
+    {key="gps_hold_radial_kp_x100",kind="U16",min=1,max=1000,default=100,title="Radial P",scale=100,unit="s^-2",section="Position PID"},
+    {key="gps_hold_radial_ki_x100",kind="U16",min=0,max=1000,default=20,title="Radial I",scale=100,unit="s^-3",section="Position PID"},
+    {key="gps_hold_radial_kd_x100",kind="U16",min=0,max=1000,default=200,title="Radial D",scale=100,unit="s^-1",section="Position PID"},
+    {key="gps_hold_axial_kp_x100",kind="U16",min=1,max=1000,default=400,title="Axial P",scale=100,unit="s^-2",section="Position PID"},
+    {key="gps_hold_axial_ki_x100",kind="U16",min=0,max=1000,default=30,title="Axial I",scale=100,unit="s^-3",section="Position PID"},
+    {key="gps_hold_axial_kd_x100",kind="U16",min=0,max=1000,default=560,title="Axial D",scale=100,unit="s^-1",section="Position PID"},
     {key="gps_hold_braking_accel_max_x10",kind="U16",min=10,max=1000,default=100,title="Max braking accel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
     {key="gps_hold_braking_accel_min_x10",kind="U16",min=0,max=1000,default=20,title="Min braking accel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
     {key="gps_hold_slew_horz_accel_x10",kind="U16",min=10,max=1000,default=20,title="Horiz max accel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
@@ -35,7 +35,7 @@ local native={cmd=0x4F0A,fields={
     {key="gps_hold_engage_ms",kind="U16",min=0,max=3000,default=200,title="Engage blend",scale=1,unit=" ms",section="Collective & Recovery"},
     {key="gps_hold_collective_deadband_x_10",kind="U16",min=1,max=50,default=30,title="Collective deadband",scale=1,unit=" deg x10",section="Collective & Recovery"},
     {key="gps_hold_cyclic_deadband_pct",kind="U16",min=0,max=25,default=2,title="Cyclic deadband",scale=1,unit=" %",section="Collective & Recovery"},
-    {key="gps_hold_d_filter_ms",kind="U16",min=0,max=65535,default=50,title="D feedback tau",scale=1,unit=" ms",section="Position & Velocity Gains"},
+    {key="gps_hold_integral_accel_max_x10",kind="U16",min=0,max=1000,default=30,title="Max integral accel",scale=10,unit="m/s^2",section="Position PID"},
     {key="gps_hold_tilt_low_deg",kind="U16",min=0,max=90,default=45,title="Low speed tilt",scale=1,unit=" deg",section="Motion Limits"},
     {key="gps_hold_tilt_low_speed_x10",kind="U32",min=0,max=655340,default=70,title="Low tilt speed",scale=1,unit=" m/s x10",section="Motion Limits"},
     {key="gps_hold_tilt_high_speed_x10",kind="U32",min=10,max=655350,default=130,title="Full tilt speed",scale=1,unit=" m/s x10",section="Motion Limits"},
@@ -46,7 +46,7 @@ local native={cmd=0x4F0A,fields={
     {key="gps_hold_slew_horz_decel_time_x10",kind="U16",min=0,max=1000,default=10,title="Horiz decel time",scale=1,unit=" s x10",section="Motion Limits"},
     {key="gps_hold_slew_horz_accel_jerk_x10",kind="U16",min=0,max=1000,default=25,title="Horiz accel jerk",scale=1,unit=" m/s^3 x10",section="Motion Limits"},
     {key="gps_hold_slew_horz_decel_jerk_x10",kind="U16",min=0,max=1000,default=25,title="Horiz decel jerk",scale=1,unit=" m/s^3 x10",section="Motion Limits"},
-    {key="gps_hold_accel_ff_pct",kind="U16",min=0,max=1000,default=100,title="Accel feedforward",scale=1,unit=" %",section="Position & Velocity Gains"},
+    {key="gps_hold_accel_ff_pct",kind="U16",min=0,max=1000,default=100,title="Accel feedforward",scale=1,unit=" %",section="Position PID"},
     {key="gps_hold_slew_vert_accel_x10",kind="U16",min=0,max=1000,default=30,title="Vert max accel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
     {key="gps_hold_slew_vert_decel_x10",kind="U16",min=0,max=1000,default=50,title="Vert max decel",scale=1,unit=" m/s^2 x10",section="Motion Limits"},
     {key="gps_hold_slew_vert_accel_time_x10",kind="U16",min=0,max=1000,default=10,title="Vert accel time",scale=1,unit=" s x10",section="Motion Limits"},
@@ -58,7 +58,7 @@ local native={cmd=0x4F0A,fields={
 }}
 local groups={native}
 local function encode(g,values)
-    local bytes={71,72,9}
+    local bytes={71,72,10}
     local v={}
     for i,f in ipairs(g.fields) do
         local x=values[i]
@@ -80,7 +80,7 @@ local function encode(g,values)
     return bytes
 end
 local function decode(g,bytes)
-    if type(bytes)~="table" or #bytes~=113 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=9 then return nil end
+    if type(bytes)~="table" or #bytes~=113 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=10 then return nil end
     local v,p={},4
     for i,f in ipairs(g.fields) do
         local x=bytes[p];p=p+1

@@ -8,15 +8,21 @@ local isLvgl = lvgl ~= nil
 local xScale = isLvgl and 1.75 or 1
 local wScale = isLvgl and (rf2.radio.screenMult or 1) or 1
 local screenW = LCD_W or 480
-local valueX = math.floor(screenW * 0.40 / xScale)
-local valueW = math.floor(screenW * 0.19 / wScale)
-local suffixX = math.ceil(screenW * 0.61 / xScale)
+local valueX = math.floor(screenW * 0.36 / xScale)
+local valueW = math.floor(screenW * 0.16 / wScale)
+local unitX = math.ceil(screenW * 0.54 / xScale)
+local minX = math.ceil(screenW * 0.70 / xScale)
+local maxX = math.ceil(screenW * 0.84 / xScale)
 local y = rf2.radio.yMinLimit - template.tableSpacing.header
 local fields, labels, data, original = {}, {}, {}, {}
-local page = {title="RF GPS Hold v0.9", fields=fields, labels=labels, readOnly=true, gpsHold=true}
+local page = {title="RF GPS Hold v0.10", fields=fields, labels=labels, readOnly=true, gpsHold=true}
 local function heading(t)
     y = y + line
     labels[#labels+1] = {t=t, x=x, y=y}
+    y=y+line
+    for _,h in ipairs({{"Value",valueX},{"Units",unitX},{"Min",minX},{"Max",maxX}}) do
+        labels[#labels+1]={t=h[1],x=h[2],y=y}
+    end
 end
 local status = {value="Reading..."}
 y = y + line
@@ -25,11 +31,17 @@ fields[1] = {x=x,y=y,data=status,readOnly=true}
 for gi,g in ipairs(api.groups) do
     data[gi]={}
     for i,f in ipairs(g.fields) do
-        data[gi][i]={min=f.min,max=f.max,scale=1,unit=""}
+        -- RF2 displays value/scale; keep the raw integer for MSP and
+        -- integer-sized edit steps (mult defaults to 1).
+        local scale=string.match(f.unit or "", " x10$") and 10 or (f.scale or 1)
+        data[gi][i]={min=f.min,max=f.max,scale=scale,unit=""}
     end
 end
 -- Shorten only the longest captions, leaving the firmware keys unchanged.
 local captions = {
+    gps_hold_slew_tracking_tolerance_pct="Tracking tolerance",
+    gps_hold_align_collective_start_deg="Align coll start",
+    gps_hold_align_collective_full_deg="Align coll full",
     gps_hold_baro_drift_tau_s="GPS alt tau (0=off)",
     gps_hold_max_horz_slew_velocity_x10="Max horz slew vel",
     gps_hold_max_vert_slew_velocity_x10="Max vert slew vel",
@@ -40,12 +52,17 @@ local function field(gi,i)
     local f=api.groups[gi].fields[i]
     y=y+line
     fields[#fields+1]={t=captions[f.key] or f.title,x=x,y=y,sp=valueX,w=valueW,data=data[gi][i],readOnly=true}
-    local unit=f.unit or ""
-    local suffix=(unit~="" and unit.." " or "").."("..f.min.."-"..f.max..")"
-    labels[#labels+1]={t=suffix,x=suffixX,y=y,bold=false}
+    local unit=string.match((string.gsub(f.unit or "", " x10$", "")), "^%s*(.-)%s*$")
+    local scale=data[gi][i].scale
+    local function rangeValue(raw)
+        return scale==100 and string.format("%.2f",raw/scale) or scale==10 and string.format("%.1f",raw/scale) or tostring(raw)
+    end
+    labels[#labels+1]={t=unit,x=unitX,y=y,bold=false}
+    labels[#labels+1]={t=rangeValue(f.min),x=minX,y=y,bold=false}
+    labels[#labels+1]={t=rangeValue(f.max),x=maxX,y=y,bold=false}
 
 end
-local sections={"Mode & Activation","Sensor Fusion","Position & Velocity Gains","Motion Limits","Collective & Recovery","Throttle Settings"}
+local sections={"Mode & Activation","Sensor Fusion","Position PID","Motion Limits","Collective & Recovery","Throttle Settings"}
 for _,section in ipairs(sections) do
     heading(section)
     local order={"braking_accel_max_x10","braking_accel_min_x10","braking_jerk_x10","slew_horz_accel_x10","slew_horz_accel_time_x10","slew_horz_accel_jerk_x10","slew_horz_decel_x10","slew_horz_decel_time_x10","slew_horz_decel_jerk_x10","slew_vert_accel_x10","slew_vert_accel_time_x10","slew_vert_accel_jerk_x10","slew_vert_decel_x10","slew_vert_decel_time_x10","slew_vert_decel_jerk_x10"}
@@ -77,7 +94,7 @@ function page:read()
     local function fail()
         if token~=generation then return end
         for _,group in ipairs(data) do for _,d in ipairs(group) do d.value=nil end end
-        finish("Need GPS Hold v0.9 / link",false)
+        finish("Need GPS Hold v0.10 / link",false)
     end
     local function nextGroup(gi)
         if token~=generation then return end

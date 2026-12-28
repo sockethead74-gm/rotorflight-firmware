@@ -1363,7 +1363,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
     case MSP2_GET_GPS_HOLD_CONFIG:
         sbufWriteU8(dst, 'G');
         sbufWriteU8(dst, 'H');
-        sbufWriteU8(dst, 9);
+        sbufWriteU8(dst, 10);
         sbufWriteU8(dst, gpsHoldConfig()->active);
         sbufWriteU8(dst, gpsHoldConfig()->upright_only);
         sbufWriteU8(dst, gpsHoldConfig()->vertical_only);
@@ -1374,13 +1374,13 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, gpsHoldConfig()->sensor_delay_ms);
         sbufWriteS16(dst, gpsHoldConfig()->declination_deg);
         sbufWriteU16(dst, gpsHoldConfig()->baro_drift_tau_s);
-        sbufWriteU16(dst, gpsHoldConfig()->pos_kp);
-        sbufWriteU16(dst, gpsHoldConfig()->vel_kp);
-        sbufWriteU16(dst, gpsHoldConfig()->vel_ki);
-        sbufWriteU16(dst, gpsHoldConfig()->vel_kd);
-        sbufWriteU16(dst, gpsHoldConfig()->vel_z_kp);
-        sbufWriteU16(dst, gpsHoldConfig()->vel_z_ki);
-        sbufWriteU16(dst, gpsHoldConfig()->vel_z_kd);
+        sbufWriteU16(dst, gpsHoldConfig()->slew_tracking_tolerance_pct);
+        sbufWriteU16(dst, gpsHoldConfig()->radial_kp_x100);
+        sbufWriteU16(dst, gpsHoldConfig()->radial_ki_x100);
+        sbufWriteU16(dst, gpsHoldConfig()->radial_kd_x100);
+        sbufWriteU16(dst, gpsHoldConfig()->axial_kp_x100);
+        sbufWriteU16(dst, gpsHoldConfig()->axial_ki_x100);
+        sbufWriteU16(dst, gpsHoldConfig()->axial_kd_x100);
         sbufWriteU16(dst, gpsHoldConfig()->braking_accel_max_x10);
         sbufWriteU16(dst, gpsHoldConfig()->braking_accel_min_x10);
         sbufWriteU16(dst, gpsHoldConfig()->slew_horz_accel_x10);
@@ -1399,7 +1399,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, gpsHoldConfig()->engage_ms);
         sbufWriteU16(dst, gpsHoldConfig()->collective_deadband_x_10);
         sbufWriteU16(dst, gpsHoldConfig()->cyclic_deadband_pct);
-        sbufWriteU16(dst, gpsHoldConfig()->d_filter_ms);
+        sbufWriteU16(dst, gpsHoldConfig()->integral_accel_max_x10);
         sbufWriteU16(dst, gpsHoldConfig()->tilt_low_deg);
         sbufWriteU32(dst, gpsHoldConfig()->tilt_low_speed_x10);
         sbufWriteU32(dst, gpsHoldConfig()->tilt_high_speed_x10);
@@ -3965,7 +3965,7 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
 #ifdef USE_GPS_HOLD
     case MSP2_COMMIT_GPS_HOLD_CONFIG: {
         if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=113 ||
-            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=9)
+            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=10)
             return MSP_RESULT_ERROR;
         gpsHoldConfig_t c=*gpsHoldConfig();
         c.active=sbufReadU8(src);
@@ -3978,13 +3978,13 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         c.sensor_delay_ms=sbufReadU16(src);
         c.declination_deg=sbufReadS16(src);
         c.baro_drift_tau_s=sbufReadU16(src);
-        c.pos_kp=sbufReadU16(src);
-        c.vel_kp=sbufReadU16(src);
-        c.vel_ki=sbufReadU16(src);
-        c.vel_kd=sbufReadU16(src);
-        c.vel_z_kp=sbufReadU16(src);
-        c.vel_z_ki=sbufReadU16(src);
-        c.vel_z_kd=sbufReadU16(src);
+        c.slew_tracking_tolerance_pct=sbufReadU16(src);
+        c.radial_kp_x100=sbufReadU16(src);
+        c.radial_ki_x100=sbufReadU16(src);
+        c.radial_kd_x100=sbufReadU16(src);
+        c.axial_kp_x100=sbufReadU16(src);
+        c.axial_ki_x100=sbufReadU16(src);
+        c.axial_kd_x100=sbufReadU16(src);
         c.braking_accel_max_x10=sbufReadU16(src);
         c.braking_accel_min_x10=sbufReadU16(src);
         c.slew_horz_accel_x10=sbufReadU16(src);
@@ -4003,7 +4003,7 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         c.engage_ms=sbufReadU16(src);
         c.collective_deadband_x_10=sbufReadU16(src);
         c.cyclic_deadband_pct=sbufReadU16(src);
-        c.d_filter_ms=sbufReadU16(src);
+        c.integral_accel_max_x10=sbufReadU16(src);
         c.tilt_low_deg=sbufReadU16(src);
         c.tilt_low_speed_x10=sbufReadU32(src);
         c.tilt_high_speed_x10=sbufReadU32(src);
