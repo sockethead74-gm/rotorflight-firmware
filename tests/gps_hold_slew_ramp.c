@@ -58,5 +58,29 @@ int main(void){
     c.slewDecel=c.slewAccelTime=c.slewDecelTime=c.slewAccelJerk=c.slewDecelJerk=0;
     i.cyclic[0]=0;for(unsigned k=0;k<1500;k++)step(&a,&c,&i);
     assert(a.mode==H3C_HOLD);
-    puts("GPS Hold v0.7 ramp, release, reversal, feedforward and zero-setting checks passed");
+    // Compare a disturbed held axis against pure HOLD, with the opposite
+    // group slewing and then braking. The hold response must be identical.
+    c=config();
+    for(unsigned group=0;group<2;group++) {
+        const unsigned held=group?0:2, moving=group?2:0;
+        h3cReset(&a);h3cReset(&b);i=input();j=i;
+        for(unsigned k=0;k<350;k++){assert(h3cStep(&a,&c,&i));assert(h3cStep(&b,&c,&j));}
+        assert(a.established && b.established);
+        if(group) i.pitch=10; else i.cyclic[0]=.6f;
+        // Held reference starts moving away from its target, as in the log.
+        a.vref[held]=b.vref[held]=.4f;
+        i.p[held]=j.p[held]=.6f;
+        for(unsigned k=0;k<200;k++) {
+            if(k==100) {i.cyclic[0]=0;i.pitch=5;}
+            const float prev=a.targetAccel[moving];
+            assert(h3cStep(&a,&c,&i));assert(h3cStep(&b,&c,&j));
+            assert(fabsf(a.vref[held]-b.vref[held])<.00001f);
+            assert(fabsf(a.targetAccel[held]-b.targetAccel[held])<.00001f);
+            assert(a.target[held]==b.target[held]);
+            assert(fabsf(a.feedforward[held])<.00001f);
+            if(k==60) assert(a.vref[held]<0);
+            if(k<100) assert(fabsf(a.targetAccel[moving]-prev)<=.667f*i.dt+.0001f);
+        }
+    }
+    puts("GPS Hold v0.8 ramp, release, reversal, feedforward and held-axis isolation checks passed");
 }
