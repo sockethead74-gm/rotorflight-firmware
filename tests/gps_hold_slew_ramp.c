@@ -103,5 +103,32 @@ int main(void){
     }
     assert(fast && slow && fast<slow && fast<240);
     printf("Vertical reference stop from -2.57 m/s: old %.2f s, new %.2f s (ideal reference only)\n",slow*.005,fast*.005);
+    // v0.10a flight at 42.30 s: interrupted descending brake. Replay
+    // the measured collective samples (100 ms apart), interpolated at 200 Hz.
+    const float stick[]={3.194f,2.921f,2.714f,2.560f,2.440f,2.135f,1.802f,1.534f,1.530f};
+    for(int sign=-1;sign<=1;sign+=2) {
+        c=config();c.kdAxial=1.5f;
+        i=input();i.pitch=i.appliedPitch=6.018f;h3cReset(&s);
+        for(unsigned k=0;k<350;k++)step(&s,&c,&i);
+        assert(s.established);
+        s.vref[2]=i.v[2]=-.944f*sign;
+        s.targetAccel[2]=3.497f*sign;
+        s.mode=H3C_BRAKE;
+        float wrongDirection=0;
+        for(unsigned k=0;k<800;k++) {
+            const unsigned n=k/20;
+            const float f=(float)(k%20)/20.0f;
+            const float command=n>=8?stick[8]:stick[n]+f*(stick[n+1]-stick[n]);
+            i.pitch=6.018f+sign*(command-6.018f);
+            i.cyclic[0]=.3f; // concurrent horizontal slew
+            step(&s,&c,&i);
+            wrongDirection=fmaxf(wrongDirection,s.vref[2]*sign);
+        }
+        printf("Interrupted descent/climb reference: wrong-direction speed %.4f m/s\n",(double)wrongDirection);
+        assert(wrongDirection<.01f && s.vref[2]*sign<-1.0f);
+        i.pitch=6.018f;i.cyclic[0]=0;
+        for(unsigned k=0;k<1800;k++)step(&s,&c,&i);
+        assert(s.mode==H3C_HOLD && mag(s.vref)<.001f);
+    }
     puts("GPS Hold v0.10 ramp, release, reversal, feedforward and held-axis isolation checks passed");
 }

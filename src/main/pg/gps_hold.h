@@ -1,4 +1,4 @@
-// GPL-3.0-or-later. GPS Hold v0.10 settings; integer CLI storage, SI controller internals.
+// GPL-3.0-or-later. GPS Hold v0.11 settings; integer CLI storage, SI controller internals.
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
@@ -64,6 +64,11 @@ typedef struct {
 #ifndef GPS_HOLD_CONFIG_HOST_TEST
 PG_DECLARE(gpsHoldConfig_t, gpsHoldConfig);
 #endif
+
+// GPS acquisition is a pre-arm requirement only when an AUX is assigned.
+static inline bool gpsHoldArmingBlocked(const gpsHoldConfig_t *c, bool fixHealthy) {
+    return c->aux_channel != 0 && !fixHealthy;
+}
 
 static inline bool gpsHoldConfigValid(const gpsHoldConfig_t *c, unsigned maxAux) {
     return c->active<=1 &&
@@ -157,7 +162,7 @@ static inline gpsHoldConfig_t gpsHoldDefaults(void) {
         .radial_kd_x100=200,
         .axial_kp_x100=400,
         .axial_ki_x100=30,
-        .axial_kd_x100=560,
+        .axial_kd_x100=150,
         .braking_accel_max_x10=100,
         .braking_accel_min_x10=20,
         .slew_horz_accel_x10=20,

@@ -1,4 +1,4 @@
-// GPL-3.0-or-later. GPS Hold v0.10. No motor or governor commands.
+// GPL-3.0-or-later. GPS Hold v0.11. No motor or governor commands.
 #include "platform.h"
 #if defined(USE_GPS_HOLD) || defined(GPS_HOLD_CONTROLLER_HOST_TEST)
 #include "flight/gps_hold_controller.h"
@@ -136,7 +136,7 @@ static void referenceStepMasked(h3cState_t *s,const h3cConfig_t *c,const h3cInpu
                                 const float goal[3],unsigned mask,bool normal) {
     const float dt=i->dt;
     const bool vertical=mask==4;
-    float dv[3]={0},desired[3]={0},da[3]={0};
+    float dv[3]={0},desired[3]={0},da[3]={0},a[3]={0},v[3]={0},g[3]={0};
     float adjusted[3];memcpy(adjusted,goal,sizeof(adjusted));
     if(normal) {
         // Stop a reversing velocity group before accelerating in the opposite
@@ -150,10 +150,18 @@ static void referenceStepMasked(h3cState_t *s,const h3cConfig_t *c,const h3cInpu
         }
     }
     float dot=0;
-    for(unsigned j=0;j<3;j++) if(mask&(1U<<j)) {dv[j]=adjusted[j]-s->vref[j];dot+=dv[j]*s->vref[j];}
+    for(unsigned j=0;j<3;j++) if(mask&(1U<<j)) {
+        v[j]=s->vref[j];a[j]=s->targetAccel[j];g[j]=adjusted[j];
+        dv[j]=g[j]-v[j];dot+=dv[j]*v[j];
+    }
     const float distance=norm(dv);
     // Select the motion envelope only for this group.
     bool decel=dot<0;
+    const float an=norm(a), ae=dot3(a,dv);
+    // Finish unwinding braking acceleration with the braking jerk, even if
+    // a new command asks to accelerate again before the stop has completed.
+    // This is the actual acceleration phase, not just the new velocity error.
+    if(normal && ae<=0 && (dot3(a,v)<0 || dot3(a,g)<0)) decel=true;
 
     const float aLimit=normal?h3cSlewLimit(c,decel,vertical):s->established?c->slewAccel:brakeLimit(c,i);
     const float jerk=normal?h3cSlewJerk(c,decel,vertical):c->jerk;
@@ -175,11 +183,20 @@ static void referenceStepMasked(h3cState_t *s,const h3cConfig_t *c,const h3cInpu
         }
         return;
     }
-    if(distance>1e-7f) {
-        const float amag=fminf(aLimit,fminf((normal?sqrtf(2*jerk*distance+0.25f*jerk*jerk*dt*dt)-0.5f*jerk*dt:sqrtf(2*jerk*distance)),distance/dt));
-        if(amag<distance/dt) s->limitFlags|=H3C_LIMIT_TARGET;
+    // The velocity still to be gained while unwinding current acceleration
+    // at the selected jerk is a*|a|/(2J). If that passes the goal along the
+    // current acceleration direction, unwind now instead of building more.
+    const bool unwind=an>1e-7f && ae<=an*an*an/(2.0f*jerk);
+    if(!unwind && distance>1e-7f) {
+        // Bound next acceleration using its trapezoidal velocity integral
+        // this step plus its remaining jerk-limited stopping impulse.
+        const float along=ae/distance;
+        const float budget=fmaxf(0.0f,distance-.5f*dt*along);
+        const float half=.5f*jerk*dt;
+        const float amag=fminf(aLimit,sqrtf(2.0f*jerk*budget+half*half)-half);
+        if(amag<aLimit) s->limitFlags|=H3C_LIMIT_TARGET;
         for(unsigned j=0;j<3;j++) desired[j]=dv[j]*amag/distance;
-    }
+    } else if(unwind) s->limitFlags|=H3C_LIMIT_TARGET;
     for(unsigned j=0;j<3;j++) if(mask&(1U<<j)) da[j]=desired[j]-s->targetAccel[j];
     if(limit3(da,jerk*dt)) s->limitFlags|=H3C_LIMIT_TARGET;
     for(unsigned j=0;j<3;j++) if(mask&(1U<<j)) {

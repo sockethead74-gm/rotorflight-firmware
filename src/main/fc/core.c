@@ -93,6 +93,9 @@
 #include "osd/osd.h"
 
 #include "pg/motor.h"
+#ifdef USE_GPS_HOLD
+#include "pg/gps_hold.h"
+#endif
 #include "pg/pg.h"
 #include "pg/pg_ids.h"
 #include "pg/rx.h"
@@ -329,18 +332,28 @@ void updateArmingStatus(void)
             }
         }
 
+#if defined(USE_GPS_RESCUE) || defined(USE_GPS_HOLD)
+        bool gpsArmingBlocked = false;
 #ifdef USE_GPS_RESCUE
         if (gpsRescueIsConfigured()) {
-            if (gpsRescueConfig()->allowArmingWithoutFix || STATE(GPS_FIX) || ARMING_FLAG(WAS_EVER_ARMED)) {
-                unsetArmingDisabled(ARMING_DISABLED_GPS);
-            } else {
-                setArmingDisabled(ARMING_DISABLED_GPS);
-            }
+            gpsArmingBlocked = !gpsRescueConfig()->allowArmingWithoutFix &&
+                !STATE(GPS_FIX) && !ARMING_FLAG(WAS_EVER_ARMED);
             if (IS_RC_MODE_ACTIVE(BOXGPSRESCUE)) {
                 setArmingDisabled(ARMING_DISABLED_RESC);
             } else {
                 unsetArmingDisabled(ARMING_DISABLED_RESC);
             }
+        }
+#endif
+
+#ifdef USE_GPS_HOLD
+        // Only evaluated while disarmed. No effect on an already armed heli.
+        gpsArmingBlocked |= gpsHoldArmingBlocked(gpsHoldConfig(), STATE(GPS_FIX) && gpsIsHealthy());
+#endif
+        if (gpsArmingBlocked) {
+            setArmingDisabled(ARMING_DISABLED_GPS);
+        } else {
+            unsetArmingDisabled(ARMING_DISABLED_GPS);
         }
 #endif
 

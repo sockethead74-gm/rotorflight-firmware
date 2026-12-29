@@ -11,6 +11,14 @@ int main(void) {
     gpsHoldConfig_t c=gpsHoldDefaults();
     assert(gpsHoldConfigValid(&c,13));
     assert(c.radial_ki_x100==20 && c.braking_jerk_x10==500 && c.axial_kp_x100==400 && c.integral_accel_max_x10==30);
+    assert(c.axial_kd_x100==150);
+    // AUX assignment alone governs the GPS pre-arm requirement.
+    for(unsigned active=0;active<=1;active++) for(unsigned vertical=0;vertical<=1;vertical++) {
+        c.active=active;c.vertical_only=vertical;
+        c.aux_channel=0;assert(!gpsHoldArmingBlocked(&c,false));
+        c.aux_channel=7;assert(gpsHoldArmingBlocked(&c,false));
+        assert(!gpsHoldArmingBlocked(&c,true));
+    }
     gpsHoldV2Config_t v6={0};
     // Populate old layout from its defaults, then exercise both normal and max jerk.
     v6=(gpsHoldV2Config_t){.active=1,.upright_only=1,.aux_channel=7,.aux_min_us=1700,.aux_max_us=2100,
@@ -102,6 +110,6 @@ int main(void) {
     v9.slew_vert_decel_x10=45;v9.declination_deg=-7;
     assert(gpsHoldMigrateV4(&c,&v9,sizeof v9,13));
     assert(c.active==1 && c.aux_channel==7 && c.declination_deg==-7 && c.slew_vert_decel_x10==45);
-    assert(c.axial_kp_x100==400 && c.axial_kd_x100==560 && c.radial_kp_x100==100 && c.integral_accel_max_x10==30 && c.slew_tracking_tolerance_pct==30);
+    assert(c.axial_kp_x100==400 && c.axial_kd_x100==150 && c.radial_kp_x100==100 && c.integral_accel_max_x10==30 && c.slew_tracking_tolerance_pct==30);
     printf("GPS Hold migration passed (v0.3 PG sizes: %zu, %zu; v0.9: %zu)\n",sizeof h,sizeof v,sizeof c);
 }

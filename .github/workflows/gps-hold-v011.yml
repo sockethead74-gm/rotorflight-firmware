@@ -1,0 +1,36 @@
+name: GPS Hold v0.11 Nexus-X
+on:
+  push:
+    branches: [gps-hold-v0.11]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nexus-x:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: GPS Hold host and migration tests
+        run: bash tools/gps-hold/run-tests.sh
+      - name: Stock GPS, arming and DShot regression tests
+        run: bash tools/poshold-v04/run-host-tests.sh .
+      - name: Lua syntax and MSP schema tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lua5.4
+          lua5.4 tools/gps-hold-lua/test_gps_hold.lua
+          find tools/gps-hold-lua/SCRIPTS -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+      - name: Install ARM tools
+        run: make arm_sdk_install
+      - name: Compile Nexus-X firmware
+        run: make STM32F7X2 OPTIONS="USE_NEXUS_LEAN USE_GPS_HOLD" FC_VER_SUFFIX="gps-hold.11" FLASH_CONFIG_ERASE=no
+      - name: Embed and validate Nexus-X
+        run: |
+          python3 -m pip install intelhex==2.3.0
+          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-gps-hold.11 NEXUS_X
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rotorflight-gps-hold.11-nexus-x
+          path: obj/rotorflight_4.6.0-gps-hold.11_NEXUS_X.hex
+          if-no-files-found: error
+
