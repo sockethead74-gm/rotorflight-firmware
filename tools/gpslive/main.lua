@@ -149,13 +149,13 @@ local function serviceMsp(w,d)
   if p.cmd==GETBOX and #a==12 then
     local b={left=u16(a,1),right=u16(a,3),forward=u16(a,5),rear=u16(a,7),floor=s16(a,9),ceiling=s16(a,11)}
     if b.left<=500 and b.right<=500 and b.forward<=500 and b.rear<=500 and b.left+b.right>0 and b.forward+b.rear>0 and b.floor>=-100 and b.ceiling>0 and b.ceiling<=500 and b.floor<b.ceiling then
-      w.boxDims=b
+      w.boxDims=b;w.lastSyncAttempt=nil
     else w.configAttempt=nil end
   elseif p.cmd==GETHOME and #a==10 then
     local lat,lon,heading=s32(a,1)/1e7,s32(a,5)/1e7,u16(a,9)/100
     if abs(lat)<=90 and abs(lon)<=180 and heading<360 then
       w.boxHome={lat=lat,lon=lon,heading=heading,coslat=cos(lat*rad)}
-      w.home=w.boxHome
+      w.home=w.boxHome;w.lastSyncAttempt=nil
     end
   end
 end
