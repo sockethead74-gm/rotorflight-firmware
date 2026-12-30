@@ -283,7 +283,10 @@ for _,size in ipairs({{800,480},{480,272},{640,360},{160,80}}) do
         local cmd=buf[2]+256*buf[3];commands[#commands+1]=cmd
         local result={}
         if cmd==0x4F0C then result={5,0,5,0,10,0,5,0,251,255,5,0}
-        elseif cmd==0x4F0D then assert(#buf>=17);set("GPST",16384+32*16)
+        elseif cmd==0x4F0D then
+          assert(#buf>=17)
+          local armed=sensors["ARM"] and sensors["ARM"][1]==1
+          set("GPST",16384+(armed and 48 or 32)*16)
         elseif cmd==0x4F0E then
           local function append32(v)
             if v<0 then v=v+4294967296 end
@@ -302,13 +305,14 @@ for _,size in ipairs({{800,480},{480,272},{640,360},{160,80}}) do
     assert(w.boxDims and w.boxDims.floor==-5 and #commands==2 and commands[1]==0x4F0C and commands[2]==0x4F0D)
     for i=1,10 do frame() end;assert(#commands==2,"periodic request")
     set("ARM",1);set("GPST",16384+52*16);set("Alt",0)
-    for i=1,5 do frame() end
-    assert(w.boxHome and math.abs(w.boxHome.heading-90)<0.01 and #commands==3 and commands[3]==0x4F0E)
+    for i=1,12 do frame() end
+    assert(w.boxHome and math.abs(w.boxHome.heading-90)<0.01 and #commands==5 and
+      commands[3]==0x4F0C and commands[4]==0x4F0E and commands[5]==0x4F0D)
     set("GPST",16384+17*16);frame();label("BOX ARMED")
     set("GPST",16384+18*16);set("Alt",2.5);frame();assert(w.model.boxSynced and w.model.alt==2.5);label("BOX ACTIVE")
     set("GPST",16384+19*16+11);set("Alt",6);frame();label("BOX VIOLATED");assert(voiceEvents[#voiceEvents]=="/WIDGETS/GPSLive/voice/boxviolated.wav")
-    for i=1,10 do frame() end;assert(#commands==3,"unexpected armed MSP")
-    set("GPST",16384+23*16);frame();assert(not w.model.boxSynced and #commands==3)
+    for i=1,10 do frame() end;assert(#commands==5,"unexpected armed MSP")
+    set("GPST",16384+23*16);frame();assert(not w.model.boxSynced and #commands==5)
     set("GPST",nil,false,false);frame();assert(not w.model.boxSynced)
     crossfireTelemetryPush=nil;crossfireTelemetryPop=nil
   end
