@@ -77,6 +77,7 @@ local function monitorAudio(w,mode,inside,now)
 end
 -- MSPv2 over CRSF, RF2-compatible 7-byte chunking. Foreground-only, bounded.
 local GETBOX, ACKBOX, GETHOME=0x4F0C,0x4F0D,0x4F0E
+local MAX_SYNC_ATTEMPTS=3
 local function u16(a,i) return a[i]+256*a[i+1] end
 local function s16(a,i) local x=u16(a,i);return x>=32768 and x-65536 or x end
 local function s32(a,i) local x=u16(a,i)+65536*u16(a,i+2);return x>=2147483648 and x-4294967296 or x end
@@ -89,11 +90,17 @@ end
 local function serviceMsp(w,d)
   local p=w.msp
   if not p then return end
+  -- ACK is a one-way confirmation. The FC-owned dirty bit is the ACK-of-ACK;
+  -- do not wait for or consume an MSP reply to the ACK command.
+  if p.cmd==ACKBOX and p.pos>#p.b then
+    w.msp=nil;w.ackSentAt=getTime();return
+  end
+  local transferAllowed=d.armed==false or (d.boxStatus~=nil and bit(d.boxStatus,5))
   if d.boxStatus==nil or d.armed==nil or
-      (d.armed and (not bit(d.boxStatus,2) or not bit(d.boxStatus,5) or (p.cmd~=GETBOX and p.cmd~=GETHOME and p.cmd~=ACKBOX))) or
+      (d.armed and (not bit(d.boxStatus,2) or not transferAllowed or (p.cmd~=GETBOX and p.cmd~=GETHOME and p.cmd~=ACKBOX))) or
       getTime()-p.start>160 then
     w.msp=nil
-    if not d.armed then
+    if transferAllowed then
       if p.cmd==GETBOX then w.configAttempt=nil
       elseif p.cmd==GETHOME then w.homeAttempt=nil
       elseif p.cmd==ACKBOX then w.ackAttempt=nil end
@@ -112,9 +119,25 @@ local function serviceMsp(w,d)
   local stat=a[3]
   if bit(stat,4) then
     if #a<8 or floor(stat/32)%4~=2 or u16(a,5)~=p.cmd then return end
-    if bit(stat,7) then w.msp=nil;return end
+    if bit(stat,7) then
+      w.msp=nil
+      if transferAllowed then
+        if p.cmd==GETBOX then w.configAttempt=nil
+        elseif p.cmd==GETHOME then w.homeAttempt=nil
+        elseif p.cmd==ACKBOX then w.ackAttempt=nil end
+      end
+      return
+    end
     p.rx={};p.size=u16(a,7);p.remote=stat%16
-    if p.size>12 then w.msp=nil;return end
+    if p.size>12 then
+      w.msp=nil
+      if transferAllowed then
+        if p.cmd==GETBOX then w.configAttempt=nil
+        elseif p.cmd==GETHOME then w.homeAttempt=nil
+        elseif p.cmd==ACKBOX then w.ackAttempt=nil end
+      end
+      return
+    end
     for k=9,math.min(#a,8+p.size) do p.rx[#p.rx+1]=a[k] end
   elseif p.rx and stat%16==(p.remote+1)%16 then
     p.remote=stat%16
@@ -145,23 +168,26 @@ local function syncBox(w,d)
   w.lastForeground=t
   if d.boxStatus==nil or d.armed==nil then w.msp=nil;w.configAttempt=nil;w.homeAttempt=nil;return end
   local dirty=bit(d.boxStatus,2)
-  if w.lastDirty~=nil and dirty~=w.lastDirty then w.configAttempt=nil;w.homeAttempt=nil;w.ackAttempt=nil;w.lastSyncAttempt=nil;if dirty then w.boxDims=nil;w.boxHome=nil;w.home=nil end end
+  if w.lastDirty~=nil and dirty~=w.lastDirty then w.configAttempt=nil;w.homeAttempt=nil;w.ackAttempt=nil;w.ackSentAt=nil;w.configRetries=0;w.homeRetries=0;w.ackRetries=0;w.lastSyncAttempt=nil;if dirty then w.boxDims=nil;w.boxHome=nil;w.home=nil end end
   w.lastDirty=dirty
   if w.msp then serviceMsp(w,d);return end
   -- A dirty bit is an FC event: fetch the complete snapshot, including home,
   -- then ACK the exact dimensions. Do not poll; retries are timeout-driven.
-  local retryDue=not d.armed and (not w.lastSyncAttempt or t<w.lastSyncAttempt or t-w.lastSyncAttempt>=250)
-  local firstAttempt=not w.lastSyncAttempt
-  if dirty and not w.boxDims and (retryDue or d.armed) and not w.configAttempt then
-    w.configAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETBOX,{})
-  elseif dirty and w.boxDims and bit(d.boxStatus,4) and bit(d.boxStatus,5) and not w.boxHome and (retryDue or d.armed) and not w.homeAttempt then
-    w.homeAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETHOME,{})
-  elseif dirty and w.boxDims and (w.boxHome or not bit(d.boxStatus,4)) and (retryDue or d.armed) and not w.ackAttempt then
-    local a=w.boxDims
+  local transferAllowed=d.armed==false or bit(d.boxStatus,5)
+  local retryDue=not w.lastSyncAttempt or t<w.lastSyncAttempt or t-w.lastSyncAttempt>=250
+  if dirty and w.ackAttempt and w.ackSentAt and retryDue and transferAllowed then
+    w.ackAttempt=nil;w.ackSentAt=nil
+  end
+  if dirty and transferAllowed and not w.boxDims and retryDue and not w.configAttempt and (w.configRetries or 0)<MAX_SYNC_ATTEMPTS then
+    w.configRetries=(w.configRetries or 0)+1;w.configAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETBOX,{})
+  elseif dirty and transferAllowed and w.boxDims and bit(d.boxStatus,4) and not w.boxHome and retryDue and not w.homeAttempt and (w.homeRetries or 0)<MAX_SYNC_ATTEMPTS then
+    w.homeRetries=(w.homeRetries or 0)+1;w.homeAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETHOME,{})
+  elseif dirty and transferAllowed and w.boxDims and (w.boxHome or not bit(d.boxStatus,4)) and retryDue and not w.ackAttempt and (w.ackRetries or 0)<MAX_SYNC_ATTEMPTS then
+    w.ackRetries=(w.ackRetries or 0)+1;local a=w.boxDims
     local payload={a.left%256,floor(a.left/256),a.right%256,floor(a.right/256),
       a.forward%256,floor(a.forward/256),a.rear%256,floor(a.rear/256),
       a.floor%256,floor((a.floor%65536)/256),a.ceiling%256,floor(a.ceiling/256)}
-    w.ackAttempt=true;w.lastSyncAttempt=t;beginMsp(w,ACKBOX,payload)
+    w.ackAttempt=true;w.lastSyncAttempt=t;w.ackSentAt=nil;beginMsp(w,ACKBOX,payload)
   end
 end
 local boxSounds={[1]="boxarmed",[2]="boxactive",[3]="boxviolated",[4]="boxunavailable"}
