@@ -123,6 +123,8 @@
 #include "pg/arming.h"
 #include "pg/position.h"
 #include "pg/gps_hold.h"
+#include "pg/gps_box.h"
+#include "flight/gps_hold_controller.h"
 #include "pg/rx.h"
 #include "pg/rx_spi.h"
 #include "pg/stats.h"
@@ -1360,10 +1362,22 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
 #endif
 
 #ifdef USE_GPS_HOLD
+    case MSP2_GET_GPS_BOX_CONFIG:
+        if(ARMING_FLAG(ARMED)) return false;
+        sbufWriteU16(dst,gpsBoxConfig()->dims.left);sbufWriteU16(dst,gpsBoxConfig()->dims.right);
+        sbufWriteU16(dst,gpsBoxConfig()->dims.forward);sbufWriteU16(dst,gpsBoxConfig()->dims.rear);
+        sbufWriteS16(dst,gpsBoxConfig()->dims.floor);sbufWriteS16(dst,gpsBoxConfig()->dims.ceiling);
+        break;
+    case MSP2_GET_GPS_BOX_HOME: {
+        int32_t lat,lon;uint16_t hdg;
+        if(!gpsBoxHome(micros(),&lat,&lon,&hdg))return false;
+        sbufWriteU32(dst,(uint32_t)lat);sbufWriteU32(dst,(uint32_t)lon);sbufWriteU16(dst,hdg);
+        break;
+    }
     case MSP2_GET_GPS_HOLD_CONFIG:
         sbufWriteU8(dst, 'G');
         sbufWriteU8(dst, 'H');
-        sbufWriteU8(dst, 10);
+        sbufWriteU8(dst, 11);
         sbufWriteU8(dst, gpsHoldConfig()->active);
         sbufWriteU8(dst, gpsHoldConfig()->upright_only);
         sbufWriteU8(dst, gpsHoldConfig()->vertical_only);
@@ -1419,6 +1433,11 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst, gpsHoldConfig()->slew_vert_decel_jerk_x10);
         sbufWriteU8(dst, motorConfig()->dshotThrottleDeadband);
         sbufWriteU8(dst, armingConfig()->throttle_threshold);
+        sbufWriteU8(dst,gpsBoxConfig()->aux_channel);
+        sbufWriteU16(dst,gpsBoxConfig()->aux_min_us);sbufWriteU16(dst,gpsBoxConfig()->aux_max_us);
+        sbufWriteU16(dst,gpsBoxConfig()->dims.left);sbufWriteU16(dst,gpsBoxConfig()->dims.right);
+        sbufWriteU16(dst,gpsBoxConfig()->dims.forward);sbufWriteU16(dst,gpsBoxConfig()->dims.rear);
+        sbufWriteS16(dst,gpsBoxConfig()->dims.floor);sbufWriteS16(dst,gpsBoxConfig()->dims.ceiling);
         break;
 #endif
 
@@ -3963,9 +3982,17 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         break;
 
 #ifdef USE_GPS_HOLD
+    case MSP2_ACK_GPS_BOX_CONFIG: {
+        if(ARMING_FLAG(ARMED)||sbufBytesRemaining(src)!=12)return MSP_RESULT_ERROR;
+        boxDimensions_t d;
+        d.left=sbufReadU16(src);d.right=sbufReadU16(src);d.forward=sbufReadU16(src);d.rear=sbufReadU16(src);
+        d.floor=sbufReadS16(src);d.ceiling=sbufReadS16(src);
+        if(!gpsBoxAck(d))return MSP_RESULT_ERROR;
+        break;
+    }
     case MSP2_COMMIT_GPS_HOLD_CONFIG: {
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=113 ||
-            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=10)
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=130 ||
+            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=11)
             return MSP_RESULT_ERROR;
         gpsHoldConfig_t c=*gpsHoldConfig();
         c.active=sbufReadU8(src);
@@ -4022,9 +4049,15 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         c.slew_vert_accel_jerk_x10=sbufReadU16(src);
         c.slew_vert_decel_jerk_x10=sbufReadU16(src);
         const uint8_t dshot=sbufReadU8(src),arming=sbufReadU8(src);
+        gpsBoxConfig_t b=*gpsBoxConfig();
+        b.aux_channel=sbufReadU8(src);b.aux_min_us=sbufReadU16(src);b.aux_max_us=sbufReadU16(src);
+        b.dims.left=sbufReadU16(src);b.dims.right=sbufReadU16(src);b.dims.forward=sbufReadU16(src);b.dims.rear=sbufReadU16(src);
+        b.dims.floor=sbufReadS16(src);b.dims.ceiling=sbufReadS16(src);
+        if(b.aux_channel>MAX_AUX_CHANNEL_COUNT||b.aux_min_us<900||b.aux_max_us>2100||b.aux_min_us>=b.aux_max_us||!boxDimensionsValid(b.dims))return MSP_RESULT_ERROR;
         if (!gpsHoldConfigValid(&c,MAX_AUX_CHANNEL_COUNT) || dshot>200 || arming>100 ||
             sbufBytesRemaining(src)!=0 || ARMING_FLAG(ARMED)) return MSP_RESULT_ERROR;
         *gpsHoldConfigMutable()=c;
+        *gpsBoxConfigMutable()=b;
         motorConfigMutable()->dshotThrottleDeadband=dshot;
         armingConfigMutable()->throttle_threshold=arming;
         schedulerIgnoreTaskStateTime();

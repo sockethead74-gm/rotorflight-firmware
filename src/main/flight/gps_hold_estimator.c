@@ -268,6 +268,7 @@ void gpsHoldUpdate(timeUs_t now) {
                fresh(t,baro.altitudeSampleTimeUs) && baro.baroPressure>10000 && baro.baroPressure<120000};
 #endif
     if (imuFault || !anchored || t-lastImu>6000U || (count && t-queue[head].end>30000U)) {
+        if(state.zStarted || state.xyStarted) gpsBoxResetReference();
         gpsHoldReset(&state); imuFault=false; observationReady=false; head=count=0; anchored=false; covered=0;
         memset(weighted,0,sizeof(weighted)); lastBin=0; gpsHoldControllerUpdate(now); return;
     }
@@ -284,6 +285,14 @@ void gpsHoldUpdate(timeUs_t now) {
         lastBin=b.end; rawUp=b.a[2];
     }
     gpsHoldControllerUpdate(now);
+}
+bool gpsHoldOriginToLatLon(const float p[3],int32_t *lat,int32_t *lon) {
+    if(!originReady || fabsf(mPerLon)<0.0001f || !gpsHoldImuFinite(p[0]) || !gpsHoldImuFinite(p[1])) return false;
+    int64_t n=(int64_t)originLat+lrintf(p[0]/mPerLat),e=(int64_t)originLon+lrintf(p[1]/mPerLon);
+    if(e>1800000000LL)e-=3600000000LL;
+    if(e< -1800000000LL)e+=3600000000LL;
+    if(n< -900000000LL||n>900000000LL)return false;
+    *lat=(int32_t)n;*lon=(int32_t)e;return true;
 }
 unsigned gpsHoldEstimateFlags(timeUs_t now) {
     return lastBin && anchored && !imuFault && (uint32_t)now-lastImu<=6000U && (uint32_t)now-lastBin<=30000U ? state.flags:0;

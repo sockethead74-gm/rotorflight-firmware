@@ -45,6 +45,13 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *in);
 void gpsHoldControllerUpdate(timeUs_t now);
 bool gpsHoldFlightAuthority(void);
 int16_t gpsHoldTelemetryValue(timeUs_t now);
+#include "flight/box_mode.h"
+uint8_t gpsBoxStatus(timeUs_t now);
+int16_t gpsBoxAltitude(timeUs_t now);
+bool gpsBoxAck(boxDimensions_t dims);
+void gpsBoxResetReference(void);
+bool gpsBoxHome(timeUs_t now,int32_t *lat,int32_t *lon,uint16_t *heading);
+
 float gpsHoldApplyRate(timeUs_t now,unsigned axis,float manual);
 float gpsHoldApplyCollective(timeUs_t now,float manual);
 enum { H3C_LOG_COUNT=50 };

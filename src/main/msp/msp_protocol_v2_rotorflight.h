@@ -21,3 +21,7 @@
 // IDs 0x4F00-09 retired (legacy hold protocol); never reuse.
 #define MSP2_GET_GPS_HOLD_CONFIG    0x4F0A
 #define MSP2_COMMIT_GPS_HOLD_CONFIG 0x4F0B
+
+#define MSP2_GET_GPS_BOX_CONFIG 0x4F0C
+#define MSP2_ACK_GPS_BOX_CONFIG 0x4F0D
+#define MSP2_GET_GPS_BOX_HOME 0x4F0E

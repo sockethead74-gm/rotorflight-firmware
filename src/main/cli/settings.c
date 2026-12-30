@@ -92,6 +92,7 @@
 #include "pg/piniobox.h"
 #include "pg/position.h"
 #include "pg/gps_hold.h"
+#include "pg/gps_box.h"
 #include "pg/rx.h"
 #include "pg/rx_pwm.h"
 #include "pg/rx_spi.h"
@@ -1045,6 +1046,15 @@ const clivalue_t valueTable[] = {
     { "wiggle_enable_fatal",        VAR_UINT32 | MASTER_VALUE | MODE_BITSET, .config.bitpos = WIGGLE_FATAL, PG_ARMING_CONFIG, offsetof(armingConfig_t, wiggle_flags) },
 
 #ifdef USE_GPS_HOLD
+    { "gps_box_aux_channel", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, MAX_AUX_CHANNEL_COUNT }, PG_GPS_BOX, offsetof(gpsBoxConfig_t, aux_channel) },
+    { "gps_box_aux_min_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_GPS_BOX, offsetof(gpsBoxConfig_t, aux_min_us) },
+    { "gps_box_aux_max_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_GPS_BOX, offsetof(gpsBoxConfig_t, aux_max_us) },
+    { "gps_box_left", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 500 }, PG_GPS_BOX, offsetof(gpsBoxConfig_t, dims.left) },
+    { "gps_box_right", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 500 }, PG_GPS_BOX, offsetof(gpsBoxConfig_t, dims.right) },
+    { "gps_box_forward", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 500 }, PG_GPS_BOX, offsetof(gpsBoxConfig_t, dims.forward) },
+    { "gps_box_rear", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 500 }, PG_GPS_BOX, offsetof(gpsBoxConfig_t, dims.rear) },
+    { "gps_box_floor", VAR_INT16 | MASTER_VALUE, .config.minmax = { -100, 499 }, PG_GPS_BOX, offsetof(gpsBoxConfig_t, dims.floor) },
+    { "gps_box_ceiling", VAR_INT16 | MASTER_VALUE, .config.minmax = { 1, 500 }, PG_GPS_BOX, offsetof(gpsBoxConfig_t, dims.ceiling) },
     { "gps_hold_active", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, active) },
     { "gps_hold_upright_only", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, upright_only) },
     { "gps_hold_vertical_only", VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, vertical_only) },

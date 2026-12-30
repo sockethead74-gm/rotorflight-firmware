@@ -2,9 +2,9 @@ rf2={units={degrees=" deg"}}
 local api=dofile("tools/gps-hold-lua/SCRIPTS/RF2/MSP/mspGpsHold.lua")
 local g=api.groups[1]
 local v=api.defaults(g)
-assert(#g.fields==55 and #v==55)
+assert(#g.fields==64 and #v==64)
 local data=api.encode(g,v)
-assert(#data==113 and data[1]==71 and data[2]==72 and data[3]==10)
+assert(#data==130 and data[1]==71 and data[2]==72 and data[3]==11)
 local q=api.decode(g,data)
 for i,x in ipairs(v) do assert(q[i]==x) end
 local idx={}
@@ -29,8 +29,8 @@ rf2.useApi=function() return api end
 rf2.radio={template="mock",yMinLimit=20}
 rf2.executeScript=function() return {margin=8,lineSpacing=22,tableSpacing={header=10},listSpacing={field=200}} end
 local page=dofile("tools/gps-hold-lua/SCRIPTS/RF2/PAGES/gps_hold.lua")
-assert(page.title=="RF GPS Hold v0.10")
-assert(#page.fields==#g.fields+1 and #page.labels==#g.fields*3+30)
+assert(page.title=="RF GPS Hold v0.12")
+assert(#page.fields==#g.fields+1 and #page.labels==#g.fields*3+35)
 for i=2,#page.fields do
     local f=page.fields[i]
     assert(f.data.unit=="" and f.sp and f.w)

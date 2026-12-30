@@ -94,6 +94,7 @@ COMMON_SRC = \
         flight/gps_hold_kalman.c \
         flight/gps_hold_estimator.c \
         flight/gps_hold_controller.c \
+        flight/box_mode.c \
             flight/failsafe.c \
             flight/gps_rescue.c \
             flight/dyn_notch_filter.c \
@@ -471,4 +472,5 @@ INCLUDE_DIRS += $(OLC_DIR)
 SRC += $(OLC_DIR)/olc.c
 SIZE_OPTIMISED_SRC += $(OLC_DIR)/olc.c
 endif
+
 

@@ -55,10 +55,19 @@ local native={cmd=0x4F0A,fields={
     {key="gps_hold_slew_vert_decel_jerk_x10",kind="U16",min=0,max=1000,default=100,title="Vert decel jerk",scale=1,unit=" m/s^3 x10",section="Motion Limits"},
     {key="dshot_throttle_deadband",kind="U8",min=0,max=200,default=0,title="DShot deadband",scale=1,unit=" % x10",section="Throttle Settings"},
     {key="arming_throttle_threshold",kind="U8",min=0,max=100,default=0,title="Arming threshold",scale=1,unit=" % x10",section="Throttle Settings"},
+    {key="gps_box_aux_channel",kind="U8",min=0,max=13,default=0,title="Box AUX",scale=1,unit="",section="Box Mode"},
+    {key="gps_box_aux_min_us",kind="U16",min=900,max=2100,default=1300,title="Box AUX min",scale=1,unit=" us",section="Box Mode"},
+    {key="gps_box_aux_max_us",kind="U16",min=900,max=2100,default=1699,title="Box AUX max",scale=1,unit=" us",section="Box Mode"},
+    {key="gps_box_left",kind="U16",min=0,max=500,default=5,title="Left",scale=1,unit=" m",section="Box Mode"},
+    {key="gps_box_right",kind="U16",min=0,max=500,default=5,title="Right",scale=1,unit=" m",section="Box Mode"},
+    {key="gps_box_forward",kind="U16",min=0,max=500,default=10,title="Forward",scale=1,unit=" m",section="Box Mode"},
+    {key="gps_box_rear",kind="U16",min=0,max=500,default=5,title="Rear",scale=1,unit=" m",section="Box Mode"},
+    {key="gps_box_floor",kind="S16",min=-100,max=499,default=-5,title="Floor",scale=1,unit=" m",section="Box Mode"},
+    {key="gps_box_ceiling",kind="S16",min=1,max=500,default=5,title="Ceiling",scale=1,unit=" m",section="Box Mode"},
 }}
 local groups={native}
 local function encode(g,values)
-    local bytes={71,72,10}
+    local bytes={71,72,11}
     local v={}
     for i,f in ipairs(g.fields) do
         local x=values[i]
@@ -72,7 +81,8 @@ local function encode(g,values)
             bytes[#bytes+1]=math.floor(x/16777216)%256
         end
     end
-    if v.gps_hold_aux_min_us>=v.gps_hold_aux_max_us
+    if v.gps_box_aux_min_us>=v.gps_box_aux_max_us or v.gps_box_floor>=v.gps_box_ceiling or v.gps_box_left+v.gps_box_right==0 or v.gps_box_forward+v.gps_box_rear==0
+       or v.gps_hold_aux_min_us>=v.gps_hold_aux_max_us
        or v.gps_hold_align_collective_full_deg>=v.gps_hold_align_collective_start_deg
        or v.gps_hold_braking_accel_min_x10>v.gps_hold_braking_accel_max_x10
        or v.gps_hold_tilt_low_speed_x10>=v.gps_hold_tilt_high_speed_x10
@@ -80,7 +90,7 @@ local function encode(g,values)
     return bytes
 end
 local function decode(g,bytes)
-    if type(bytes)~="table" or #bytes~=113 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=10 then return nil end
+    if type(bytes)~="table" or #bytes~=130 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=11 then return nil end
     local v,p={},4
     for i,f in ipairs(g.fields) do
         local x=bytes[p];p=p+1
@@ -118,7 +128,7 @@ local function disarmed(ok,fail)
 end
 local function commit(values,ok,fail)
     local payload=encode(native,values[1])
-    if not payload or #payload~=113 then fail();return end
+    if not payload or #payload~=130 then fail();return end
     request(0x4F0B,payload,{},function()
         if rf2.runningInSimulator then simulated=values[1] end
         ok()

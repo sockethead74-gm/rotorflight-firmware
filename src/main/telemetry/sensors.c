@@ -348,6 +348,8 @@ int telemetrySensorValue(sensor_id_e id)
 #ifdef USE_GPS_HOLD
         case TELEM_GPS_HOLD_STATE:
             return gpsHoldTelemetryValue(micros());
+        case TELEM_GPS_BOX_STATE:return gpsBoxStatus(micros());
+        case TELEM_GPS_BOX_ALT:return gpsBoxAltitude(micros());
 #endif
 
         case TELEM_PID_PROFILE:
@@ -551,6 +553,8 @@ bool telemetrySensorActive(sensor_id_e id)
             return true;
 #ifdef USE_GPS_HOLD
         case TELEM_GPS_HOLD_STATE:
+        case TELEM_GPS_BOX_STATE:
+        case TELEM_GPS_BOX_ALT:
             return true;
 #endif
 
@@ -699,3 +703,4 @@ void INIT_CODE legacySensorInit(void)
 }
 
 #endif /* USE_TELEMETRY */
+

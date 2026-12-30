@@ -404,6 +404,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
 #include "fc/runtime_config.h"
 #include "rx/rx.h"
 #include "pg/gps_hold.h"
+#include "pg/gps_box.h"
 #include "pg/mixer.h"
 #include "common/axis.h"
 #include "sensors/gyro.h"
@@ -413,6 +414,54 @@ static gpsHoldConfig_t applied;
 static bool configured, ready, haveTick;
 static uint32_t lastTick, outputStamp;
 static int16_t gpsHoldTelemetryState;
+static boxMode_t box;
+static bool boxInitialized,boxOwner,homeWasArmed,homeWindow;
+static uint32_t homeArmStamp;
+static gpsBoxConfig_t boxApplied;
+static holdAuxState_e boxSwitch(void) {
+    if(!boxApplied.aux_channel) return HOLD_AUX_OFF;
+    return holdAuxState(boxApplied.aux_channel,boxApplied.aux_min_us,boxApplied.aux_max_us,
+        CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,
+        rxIsReceivingSignal()&&rxAreFlightChannelsValid());
+}
+static bool boxConfigOK(void) {
+    const gpsBoxConfig_t *c=gpsBoxConfig();
+    return c->aux_channel<=MAX_AUX_CHANNEL_COUNT && c->aux_min_us>=900 && c->aux_max_us<=2100 &&
+        c->aux_min_us<c->aux_max_us && boxDimensionsValid(c->dims);
+}
+static void boxSync(void) {
+    if(!boxInitialized) {boxInit(&box,gpsBoxConfig()->dims);boxInitialized=true;}
+    if(!ARMING_FLAG(ARMED)) {
+        const gpsBoxConfig_t *c=gpsBoxConfig();
+        if(boxConfigOK()) {boxSetDimensions(&box,c->dims,false);boxApplied=*c;}
+        else box.dirty=true;
+    }
+}
+bool gpsBoxAck(boxDimensions_t dims) {
+    boxSync();return !ARMING_FLAG(ARMED)&&boxConfigOK()&&boxAcknowledge(&box,dims,false);
+}
+void gpsBoxResetReference(void) {if(boxInitialized && box.refValid)boxInvalidateReference(&box);}
+static bool fullEstimate(timeUs_t now) {
+    const unsigned flags=H3_IMU|H3_Z|H3_XY|H3_MAG|H3_GPS;
+    return (gpsHoldEstimateFlags(now)&flags)==flags;
+}
+uint8_t gpsBoxStatus(timeUs_t now) {
+    if(!boxInitialized)return 4;
+    uint8_t status=boxStatus(&box);
+    if(!ARMING_FLAG(ARMED)|| (homeWindow&&(uint32_t)(now-homeArmStamp)<5000000U&&getHeadSpeedf()<100))status|=32;
+    return status;
+}
+int16_t gpsBoxAltitude(timeUs_t now) {
+    gpsHoldState_t e;float p[3];
+    if(!fullEstimate(now)||!gpsHoldGetEstimate(now,&e)||!boxLocalPosition(&box,e.p,p))return -32768;
+    return (int16_t)lrintf(clamp(p[2]*10,-32767,32767));
+}
+bool gpsBoxHome(timeUs_t now,int32_t *lat,int32_t *lon,uint16_t *heading) {
+    if(!box.refValid || !(gpsBoxStatus(now)&32) || !gpsHoldOriginToLatLon(box.home,lat,lon))return false;
+    int32_t h=lrintf(atan2f(box.sinHeading,box.cosHeading)/H3C_RAD*100);
+    *heading=(uint16_t)((h+36000)%36000);return true;
+}
+
 bool gpsHoldFlightAuthority(void) { return configured ? applied.active==1 : gpsHoldConfig()->active==1; }
 static holdAuxState_e switchState(void) {
     return holdAuxState(applied.aux_channel,applied.aux_min_us,applied.aux_max_us,
@@ -435,7 +484,7 @@ static unsigned requiredFlags(void) {
 static bool estimateOK(timeUs_t now) {
     return (gpsHoldEstimateFlags(now)&requiredFlags())==requiredFlags();
 }
-static void invalidate(void) { h3cReset(&controller); ready=false; haveTick=false; gpsHoldTelemetryState=0; }
+static void invalidate(void) { h3cReset(&controller); boxOwner=false; ready=false; haveTick=false; gpsHoldTelemetryState=0; }
 void gpsHoldControllerUpdate(timeUs_t now) {
     if(!ARMING_FLAG(ARMED)) {
         if(!configured || memcmp(&applied,gpsHoldConfig(),sizeof(applied))) {
@@ -443,16 +492,34 @@ void gpsHoldControllerUpdate(timeUs_t now) {
         }
     }
     if(!configured) return;
+    boxSync();
+    const bool armed=ARMING_FLAG(ARMED);
+    if(armed&&!homeWasArmed){homeArmStamp=(uint32_t)now;homeWindow=true;}
+    if(!armed || getHeadSpeedf()>=100 || (uint32_t)(now-homeArmStamp)>=5000000U)homeWindow=false;
+    homeWasArmed=armed;
+    const holdAuxState_e bs=boxSwitch(), hs=switchState();
+    gpsHoldState_t be;
+    const bool full=fullEstimate(now)&&gpsHoldGetEstimate(now,&be);
+    boxInput_t bi={.armed=armed,.selected=bs==HOLD_AUX_ON,.switchValid=bs!=HOLD_AUX_INVALID,
+        .regularHoldSelected=hs==HOLD_AUX_ON,.valid=full,.powered=powered(now),.noConflict=noConflict(),
+        .flightAuthority=gpsHoldFlightAuthority() && boxConfigOK() && !applied.vertical_only};
+    if(full)memcpy(bi.p,be.p,sizeof(bi.p));
+    bi.headingRad=atan2f(-rMat[1][0],rMat[0][0])+applied.declination_deg*H3C_RAD;
+    boxUpdate(&box,&bi);
+
     if(applied.braking_jerk_x10<10U) {invalidate();return;}
     if(ARMING_FLAG(ARMED) && memcmp(&applied,gpsHoldConfig(),sizeof(applied))) {invalidate();return;}
-    const holdAuxState_e sw=switchState();
+    const holdAuxState_e sw=hs;
+    const bool boxRequested=box.recoveryRequested&&hs!=HOLD_AUX_ON;
+    if(boxOwner!=boxRequested) {h3cReset(&controller);haveTick=false;boxOwner=boxRequested;}
     const bool eligible=noConflict() && estimateOK(now) && (!gpsHoldFlightAuthority() || powered(now));
-    if(sw!=HOLD_AUX_ON || !eligible) {
+    if((sw!=HOLD_AUX_ON && !boxRequested) || !eligible) {
         invalidate();
         if(sw==HOLD_AUX_OFF && eligible) ready=true;
         return;
     }
-    if(!ready) return;
+    if(sw==HOLD_AUX_OFF && eligible)ready=true;
+    if(!ready && !boxRequested) return;
     gpsHoldState_t e;
     if(!gpsHoldGetEstimate(now,&e)) {invalidate();return;}
     if(haveTick && e.tick==lastTick) return;
@@ -487,6 +554,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
         .airflowComp=applied.airflow_comp_pct*.01f,.rotorRadius=applied.rotor_radius_mm*.001f,
         .uprightOnly=applied.upright_only,.verticalOnly=applied.vertical_only
     };
+    if(boxRequested){c.uprightOnly=true;c.verticalOnly=false;c.maxXY=c.maxZ=c.minZ=0;}
     h3cInput_t i={.request=true,.valid=true,.dt=delta*.005f,
         .rpm=gpsHoldRpmHealthy(now,applied.min_rpm)?getHeadSpeedf():0,
         .pitch=getSetpoint(FD_COLL)*GPS_HOLD_DEG_PER_SETPOINT,
@@ -503,30 +571,36 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     }
     i.yaw=atan2f(i.r[1][0],i.r[0][0]);
     if(c.verticalOnly && (c.uprightOnly?rMat[2][2]:fabsf(rMat[2][2])) < cosf(c.alignFull*H3C_RAD)) {invalidate();return;}
-    if(!h3cStep(&controller,&c,&i)) {invalidate();return;}
+    if(!h3cStep(&controller,&c,&i)) {if(boxRequested){box.cycleRequired=true;box.recoveryRequested=false;}invalidate();return;}
     outputStamp=(uint32_t)now;
     // Diagnostic snapshot only: actual pilot collective vs adaptive neutral.
     const int16_t mode=(int16_t)controller.mode;
     gpsHoldTelemetryState=fabsf(i.pitch-controller.neutralPitch)<=c.deadbandZ?mode:-mode;
 }
 
+static bool requestStillValid(timeUs_t now) {
+    if(boxOwner)return boxSwitch()==HOLD_AUX_ON && switchState()!=HOLD_AUX_ON &&
+        box.recoveryRequested && fullEstimate(now);
+    return switchState()==HOLD_AUX_ON;
+}
 int16_t gpsHoldTelemetryValue(timeUs_t now) {
     // Match output authority checks without calling outputAvailable(), which can invalidate the controller.
     if(!configured || !gpsHoldFlightAuthority() || !controller.valid ||
-        (uint32_t)now-outputStamp>30000U || switchState()!=HOLD_AUX_ON ||
+        (uint32_t)now-outputStamp>30000U || !requestStillValid(now) ||
         !powered(now) || !noConflict() || !estimateOK(now) ||
         (applied.vertical_only && (controller.sign*rMat[2][2])<cosf(applied.align_collective_start_deg*H3C_RAD))) return 0;
     return gpsHoldTelemetryState;
 }
 static bool outputAvailable(timeUs_t now) {
     if(!gpsHoldFlightAuthority()||!configured||!controller.valid) return false;
-    if((uint32_t)now-outputStamp>30000U || switchState()!=HOLD_AUX_ON ||
+    if(!requestStillValid(now))return false;
+    if((uint32_t)now-outputStamp>30000U ||
        !powered(now) || !noConflict() || !estimateOK(now) ||
        (applied.vertical_only && (controller.sign*rMat[2][2])<cosf(applied.align_collective_start_deg*H3C_RAD))) {invalidate();return false;}
     return true;
 }
 float gpsHoldApplyRate(timeUs_t now,unsigned axis,float manual) {
-    if(!outputAvailable(now)||applied.vertical_only) return manual;
+    if(!outputAvailable(now)||(applied.vertical_only&&!boxOwner)) return manual;
     if(axis==FD_ROLL) return controller.rate[0];
     if(axis==FD_PITCH) return controller.rate[1];
     return manual;

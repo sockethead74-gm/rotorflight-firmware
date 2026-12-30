@@ -166,6 +166,7 @@
 #define PG_BUS_SERVO_CONFIG          1007
 #define PG_DRIVER_SPORT_MASTER_CONFIG 1008
 #define PG_GPS_HOLD      1009 // private experimental diagnostics
+#define PG_GPS_BOX 1011 // experimental box supervisor
 #define PG_GPS_HOLD_V03_VERTICAL            1010 // experimental fork-only
 
 // OSD configuration (subject to change)
@@ -178,4 +179,5 @@
 #define PG_RESERVED_FOR_TESTING_1 4095
 #define PG_RESERVED_FOR_TESTING_2 4094
 #define PG_RESERVED_FOR_TESTING_3 4093
+
 

@@ -39,6 +39,7 @@ void gpsHoldCapture(timeUs_t now, const gpsHoldImuSample_t *sample);
 void gpsHoldUpdate(timeUs_t now);
 unsigned gpsHoldEstimateFlags(timeUs_t now);
 bool gpsHoldGetEstimate(timeUs_t now,gpsHoldState_t *out);
+bool gpsHoldOriginToLatLon(const float p[3],int32_t *lat,int32_t *lon);
 enum { H3_LOG_COUNT=18 };
 void gpsHoldReadLog(timeUs_t now, int32_t values[H3_LOG_COUNT]);
 #endif
