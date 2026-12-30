@@ -438,7 +438,7 @@ static void boxSync(void) {
     }
 }
 bool gpsBoxAck(boxDimensions_t dims) {
-    boxSync();return !ARMING_FLAG(ARMED)&&boxConfigOK()&&boxAcknowledge(&box,dims,false);
+    boxSync();return boxConfigOK()&&boxAcknowledgeData(&box,dims,ARMING_FLAG(ARMED),box.refValid);
 }
 void gpsBoxResetReference(void) {if(boxInitialized && box.refValid)boxInvalidateReference(&box);}
 static bool fullEstimate(timeUs_t now) {
