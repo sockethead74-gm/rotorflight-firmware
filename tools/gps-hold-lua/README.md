@@ -1,5 +1,12 @@
-# RF2 overlay for GPS Hold v0.10
-Install SCRIPTS onto the matching Rotorflight 4.6 RF2 SD card installation; this is not a full stock RF2 distribution. Remove cached gps_hold.luac and pages.luac if present, then restart the radio.
-Requires GH10 firmware; older versions are rejected. Configure disarmed. Save verifies the atomic MSP commit.
-Five columns: parameter, editable physical value, units, minimum, maximum. PID P is acceleration per metre (s^-2), I acceleration per metre-second (s^-3), D acceleration per m/s (s^-1). Gains are stored as hundredths in firmware and shown as decimals. Other scaled fields are shown in actual physical units (tenths). Tracking tolerance 0 disables adaptive slew; integral max 0 disables integral. With zero directional D no equivalent velocity can be computed so that directional clamp is skipped.
-New gains replace the v0.9 cascaded gains and D acceleration filter; migrating old EEPROM uses new PID defaults, preserving other tuning. The firmware has passed host tests, not radio-screen or flight validation.
+GPS Hold v0.12a and GPS Box v0.12a - EdgeTX RF2 configurator overlay
+Install over existing Rotorflight 4.6 RF2 scripts. Back up SD card.
+Merge SCRIPTS into SD root and overwrite all ten included Lua files.
+Remove matching cached .luac files; reset compile flag is supplied.
+Restart the transmitter. Both menu titles include firmware version.
+Requires v0.12a (GH12). Each page uses atomic full-configuration
+read/verify/commit but edits only its visible parameters; stale snapshots
+are refused, so other settings are preserved. Save while disarmed.
+No changes to flight control algorithms. Existing GPST decoder unchanged.
+No BSTA/BALT telemetry configuration needed. GPSLive v0.6 is required
+for packed GPST; old widgets do not understand it. Test disarmed and with
+motor power physically disconnected and blades removed before flight.

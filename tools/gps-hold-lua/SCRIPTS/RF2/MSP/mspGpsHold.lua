@@ -1,4 +1,4 @@
--- GPL-3.0-or-later. GPS Hold v0.10 atomic configuration; raw CLI integers.
+-- GPL-3.0-or-later. GPS Hold v0.12a atomic configuration; raw CLI integers.
 local native={cmd=0x4F0A,fields={
     {key="gps_hold_active",kind="U8",min=0,max=1,default=0,title="Flight authority (0/1)",scale=1,unit="",section="Mode & Activation"},
     {key="gps_hold_upright_only",kind="U8",min=0,max=1,default=1,title="Upright only (0/1)",scale=1,unit="",section="Mode & Activation"},
@@ -67,7 +67,7 @@ local native={cmd=0x4F0A,fields={
 }}
 local groups={native}
 local function encode(g,values)
-    local bytes={71,72,11}
+    local bytes={71,72,12}
     local v={}
     for i,f in ipairs(g.fields) do
         local x=values[i]
@@ -90,7 +90,7 @@ local function encode(g,values)
     return bytes
 end
 local function decode(g,bytes)
-    if type(bytes)~="table" or #bytes~=130 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=11 then return nil end
+    if type(bytes)~="table" or #bytes~=130 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=12 then return nil end
     local v,p={},4
     for i,f in ipairs(g.fields) do
         local x=bytes[p];p=p+1

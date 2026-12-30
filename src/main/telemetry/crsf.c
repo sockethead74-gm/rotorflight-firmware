@@ -824,8 +824,6 @@ static telemetrySensor_t crsfCustomTelemetrySensors[] =
     TLM_SENSOR(BATTERY_PROFILE,         0x1214,   200,  3000,    0,     U8),
 
     // Experimental GPS Hold state, signed collective deadband indicator.
-    TLM_SENSOR(GPS_BOX_STATE,           0x12F1,   100,  1000,    0,     U8),
-    TLM_SENSOR(GPS_BOX_ALT,             0x12F2,   100,  1000,    0,     S16),
     TLM_SENSOR(GPS_HOLD_STATE,          0x12F0,   100,  1000,    0,     S16),
 
     TLM_SENSOR(ADJFUNC,                 0x1220,   200,  3000,    0,     AdjFunc),

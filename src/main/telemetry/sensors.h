@@ -174,8 +174,8 @@ typedef enum
     TELEM_FBUS_SENSOR_7                 = 116,
     TELEM_FBUS_SENSOR_8                 = 117,
     TELEM_GPS_HOLD_STATE                = 118,
-    TELEM_GPS_BOX_STATE = 119,
-    TELEM_GPS_BOX_ALT = 120,
+    TELEM_RESERVED_119 = 119,
+    TELEM_RESERVED_120 = 120,
     TELEM_SENSOR_COUNT
 } sensor_id_e;
 

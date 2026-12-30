@@ -106,6 +106,7 @@ local scripts = {
     "/SCRIPTS/RF2/PAGES/settings.lua",
     "/SCRIPTS/RF2/PAGES/smartfuel.lua",
     "/SCRIPTS/RF2/PAGES/gps_hold.lua",
+    "/SCRIPTS/RF2/PAGES/gps_box.lua",
     "/SCRIPTS/RF2/PAGES/status.lua",
     "/SCRIPTS/RF2/TEMPLATES/128x64.lua",
     "/SCRIPTS/RF2/TEMPLATES/128x96.lua",

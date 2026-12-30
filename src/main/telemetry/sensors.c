@@ -48,6 +48,7 @@
 #include "flight/imu.h"
 #ifdef USE_GPS_HOLD
 #include "flight/gps_hold_controller.h"
+#include "flight/gps_hold_telemetry.h"
 #include "drivers/time.h"
 #endif
 
@@ -347,9 +348,10 @@ int telemetrySensorValue(sensor_id_e id)
             return 0;
 #ifdef USE_GPS_HOLD
         case TELEM_GPS_HOLD_STATE:
-            return gpsHoldTelemetryValue(micros());
-        case TELEM_GPS_BOX_STATE:return gpsBoxStatus(micros());
-        case TELEM_GPS_BOX_ALT:return gpsBoxAltitude(micros());
+            {
+                const timeUs_t now = micros();
+                return gpsHoldPackTelemetry(gpsHoldTelemetryValue(now), gpsBoxStatus(now));
+            }
 #endif
 
         case TELEM_PID_PROFILE:
@@ -553,8 +555,6 @@ bool telemetrySensorActive(sensor_id_e id)
             return true;
 #ifdef USE_GPS_HOLD
         case TELEM_GPS_HOLD_STATE:
-        case TELEM_GPS_BOX_STATE:
-        case TELEM_GPS_BOX_ALT:
             return true;
 #endif
 

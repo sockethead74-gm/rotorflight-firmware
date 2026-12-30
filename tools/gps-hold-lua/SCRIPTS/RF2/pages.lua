@@ -18,7 +18,8 @@ addPage("showProfileGovernor", "Profile - Governor", "profile_governor", true)
 if rf2.apiVersion >= 12.09 then
     addPage("showBattery", "Battery", "battery", true)
     addPage("showSmartFuel", "Smart Fuel", "smartfuel", true)
-    addPage("showGpsHold", "RF GPS Hold v0.10", "gps_hold", true)
+    addPage("showGpsHold", "GPS Hold v0.12a", "gps_hold", true)
+    addPage("showGpsBox", "GPS Box v0.12a", "gps_box", true)
 end
 addPage("showServos", "Servos", "servos", true)
 addPage("showMixer", "Mixer", "mixer", true)
