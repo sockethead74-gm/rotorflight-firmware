@@ -11,7 +11,7 @@ typedef struct {
 typedef enum { BOX_OFF=0, BOX_WAIT=1, BOX_ACTIVE=2, BOX_VIOLATED=3 } boxState_e;
 typedef struct {
     boxState_e state;
-    bool cycleRequired, dirty, unavailable, recoveryRequested;
+    bool cycleRequired, dirty, dataDirty, unavailable, recoveryRequested;
     bool refValid, previousArmed, observedDisarmed;
     bool poweredSeen, recoveryAuthorized;
     float home[3], sinHeading, cosHeading;
@@ -26,6 +26,7 @@ void boxInit(boxMode_t *s, boxDimensions_t dims);
 bool boxDimensionsValid(boxDimensions_t d);
 bool boxSetDimensions(boxMode_t *s, boxDimensions_t d, bool armed);
 bool boxAcknowledge(boxMode_t *s, boxDimensions_t echoed, bool armed);
+bool boxAcknowledgeData(boxMode_t *s, boxDimensions_t echoed, bool armed, bool homeValid);
 void boxInvalidateReference(boxMode_t *s);
 void boxUpdate(boxMode_t *s, const boxInput_t *i);
 bool boxLocalPosition(const boxMode_t *s, const float p[3], float local[3]);
