@@ -60,7 +60,7 @@ int main(void) {
     CHECK(boxAcknowledgeData(&b,test,true,true));
     CHECK(!b.dataDirty&&!b.dirty);
     CHECK(boxSetDimensions(&b,changed,false));
-    CHECK(b.dataDirty&&!b.dirty);
+    CHECK(b.dataDirty&&b.dirty);
     CHECK(!boxAcknowledgeData(&b,changed,true,true));
     CHECK(b.dataDirty);
     CHECK(boxAcknowledgeData(&b,changed,false,true));
