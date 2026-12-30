@@ -1,7 +1,7 @@
 name: GPS Hold v0.12b Nexus-X
 on:
   push:
-    branches: [gps-hold-v0.12b]
+    branches: [gps-hold-v0.12b, gps-hold-v0.12b-500rpm]
   workflow_dispatch:
 permissions:
   contents: read
