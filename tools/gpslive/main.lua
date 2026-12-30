@@ -89,8 +89,14 @@ end
 local function serviceMsp(w,d)
   local p=w.msp
   if not p then return end
-  if d.boxStatus==nil or d.armed==nil or (d.armed and (p.cmd~=GETHOME or not bit(d.boxStatus,5))) or getTime()-p.start>160 then
-    w.msp=nil;return
+  if d.boxStatus==nil or d.armed==nil or
+      (d.armed and (not bit(d.boxStatus,2) or not bit(d.boxStatus,5) or (p.cmd~=GETBOX and p.cmd~=GETHOME and p.cmd~=ACKBOX))) or
+      getTime()-p.start>160 then
+    w.msp=nil
+    if p.cmd==GETBOX then w.configAttempt=nil
+    elseif p.cmd==GETHOME then w.homeAttempt=nil
+    elseif p.cmd==ACKBOX then w.ackAttempt=nil end
+    return
   end
   if p.pos<=#p.b then
     if not crossfireTelemetryPush() then return end
@@ -119,8 +125,7 @@ local function serviceMsp(w,d)
     local b={left=u16(a,1),right=u16(a,3),forward=u16(a,5),rear=u16(a,7),floor=s16(a,9),ceiling=s16(a,11)}
     if b.left<=500 and b.right<=500 and b.forward<=500 and b.rear<=500 and b.left+b.right>0 and b.forward+b.rear>0 and b.floor>=-100 and b.ceiling>0 and b.ceiling<=500 and b.floor<b.ceiling then
       w.boxDims=b
-      if bit(d.boxStatus,2) and d.armed==false then beginMsp(w,ACKBOX,a) end
-    end
+    else w.configAttempt=nil end
   elseif p.cmd==GETHOME and #a==10 then
     local lat,lon,heading=s32(a,1)/1e7,s32(a,5)/1e7,u16(a,9)/100
     if abs(lat)<=90 and abs(lon)<=180 and heading<360 then
@@ -133,18 +138,27 @@ local function syncBox(w,d)
   if not crossfireTelemetryPush or not crossfireTelemetryPop then return end
   local t=getTime()
   if not w.lastForeground or t-w.lastForeground>100 or t<w.lastForeground then
-    w.configAttempt=nil;w.homeAttempt=nil;w.msp=nil
+    w.configAttempt=nil;w.homeAttempt=nil;w.ackAttempt=nil;w.msp=nil
   end
   w.lastForeground=t
   if d.boxStatus==nil or d.armed==nil then w.msp=nil;w.configAttempt=nil;w.homeAttempt=nil;return end
   local dirty=bit(d.boxStatus,2)
-  if w.lastDirty~=nil and dirty~=w.lastDirty then w.configAttempt=nil;if dirty then w.boxDims=nil end end
+  if w.lastDirty~=nil and dirty~=w.lastDirty then w.configAttempt=nil;w.homeAttempt=nil;w.ackAttempt=nil;w.lastSyncAttempt=nil;if dirty then w.boxDims=nil;w.boxHome=nil;w.home=nil end end
   w.lastDirty=dirty
   if w.msp then serviceMsp(w,d);return end
-  if d.armed==false and (dirty or not w.boxDims) and not w.configAttempt then
-    w.configAttempt=true;beginMsp(w,GETBOX,{})
-  elseif bit(d.boxStatus,4) and bit(d.boxStatus,5) and not w.boxHome and not w.homeAttempt then
-    w.homeAttempt=true;beginMsp(w,GETHOME,{})
+  -- A dirty bit is an FC event: fetch the complete snapshot, including home,
+  -- then ACK the exact dimensions. Do not poll; retries are timeout-driven.
+  local retryDue=not w.lastSyncAttempt or t<w.lastSyncAttempt or t-w.lastSyncAttempt>=250
+  if dirty and d.armed==false and retryDue and not w.configAttempt then
+    w.configAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETBOX,{})
+  elseif dirty and bit(d.boxStatus,4) and bit(d.boxStatus,5) and not w.boxHome and retryDue and not w.homeAttempt then
+    w.homeAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETHOME,{})
+  elseif dirty and w.boxDims and w.boxHome and d.armed==false and retryDue and not w.ackAttempt then
+    local a=w.boxDims
+    local payload={a.left%256,floor(a.left/256),a.right%256,floor(a.right/256),
+      a.forward%256,floor(a.forward/256),a.rear%256,floor(a.rear/256),
+      a.floor%256,floor((a.floor%65536)/256),a.ceiling%256,floor(a.ceiling/256)}
+    w.ackAttempt=true;w.lastSyncAttempt=t;beginMsp(w,ACKBOX,payload)
   end
 end
 local boxSounds={[1]="boxarmed",[2]="boxactive",[3]="boxviolated",[4]="boxunavailable"}
