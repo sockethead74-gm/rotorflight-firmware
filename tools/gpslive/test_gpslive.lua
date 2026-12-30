@@ -294,8 +294,14 @@ for _,size in ipairs({{800,480},{480,272},{640,360},{160,80}}) do
           end
           append32(401234560);append32(-831234560);result[#result+1]=40;result[#result+1]=35
         else error("unexpected MSP") end
-        rx={0xEA,0xC8,0x50,0,cmd%256,math.floor(cmd/256),#result,0}
-        for _,v in ipairs(result) do rx[#rx+1]=v end
+        if cmd==0x4F0D then
+          -- ACK completion is confirmed only by the FC dirty bit clearing;
+          -- the transmitter deliberately does not wait for an MSP ACK reply.
+          rx={}
+        else
+          rx={0xEA,0xC8,0x50,0,cmd%256,math.floor(cmd/256),#result,0}
+          for _,v in ipairs(result) do rx[#rx+1]=v end
+        end
       end
       return true
     end
