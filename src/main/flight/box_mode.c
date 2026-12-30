@@ -13,16 +13,26 @@ bool boxDimensionsValid(boxDimensions_t d) {
         d.floor>=-100 && d.ceiling>0 && d.ceiling<=500 && d.floor<d.ceiling;
 }
 void boxInit(boxMode_t *s, boxDimensions_t d) {
-    memset(s,0,sizeof(*s)); s->dimensions=d; s->dirty=true;
+    memset(s,0,sizeof(*s)); s->dimensions=d; s->dirty=true; s->dataDirty=true;
 }
 bool boxSetDimensions(boxMode_t *s,boxDimensions_t d,bool armed) {
     if (armed || !boxDimensionsValid(d)) return false;
-    if (!same(s->dimensions,d)) {s->dimensions=d;s->dirty=true;}
+    if (!same(s->dimensions,d)) {s->dimensions=d;s->dirty=true;s->dataDirty=true;}
     return true;
 }
 bool boxAcknowledge(boxMode_t *s,boxDimensions_t echoed,bool armed) {
     if (armed || !boxDimensionsValid(echoed) || !same(s->dimensions,echoed)) return false;
-    s->dirty=false;return true;
+    s->dirty=false;s->dataDirty=false;return true;
+}
+bool boxAcknowledgeData(boxMode_t *s,boxDimensions_t echoed,bool armed,bool homeValid) {
+    if (!boxDimensionsValid(echoed) || !same(s->dimensions,echoed)) return false;
+    if (armed) {
+        // In-flight ACK only confirms the complete snapshot; it never clears
+        // a pending configuration change or makes Box Mode available.
+        if (s->dirty || !s->dataDirty || !homeValid) return false;
+        s->dataDirty=false;return true;
+    }
+    s->dirty=false;s->dataDirty=false;return true;
 }
 static bool finite3(const float p[3]) {return isfinite(p[0])&&isfinite(p[1])&&isfinite(p[2]);}
 bool boxLocalPosition(const boxMode_t *s,const float p[3],float local[3]) {
@@ -51,7 +61,7 @@ void boxUpdate(boxMode_t *s,const boxInput_t *i) {
         !s->refValid && valid && isfinite(i->headingRad)) {
         memcpy(s->home,i->p,sizeof(s->home));
         s->cosHeading=cosf(i->headingRad);s->sinHeading=sinf(i->headingRad);
-        s->refValid=true;
+        s->refValid=true;s->dataDirty=true;
     }
     s->previousArmed=i->armed;
     s->recoveryRequested=false;s->unavailable=false;
@@ -100,5 +110,5 @@ void boxUpdate(boxMode_t *s,const boxInput_t *i) {
     }
 }
 uint8_t boxStatus(const boxMode_t *s) {
-    return (uint8_t)(s->state|(s->dirty?4:0)|(s->unavailable?8:0)|(s->refValid?16:0));
+    return (uint8_t)(s->state|(s->dataDirty?4:0)|(s->unavailable?8:0)|(s->refValid?16:0));
 }
