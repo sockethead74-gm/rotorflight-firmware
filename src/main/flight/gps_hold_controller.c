@@ -412,6 +412,7 @@ static h3cState_t controller;
 static gpsHoldConfig_t applied;
 static bool configured, ready, haveTick;
 static uint32_t lastTick, outputStamp;
+static int16_t gpsHoldTelemetryState;
 bool gpsHoldFlightAuthority(void) { return configured ? applied.active==1 : gpsHoldConfig()->active==1; }
 static holdAuxState_e switchState(void) {
     return holdAuxState(applied.aux_channel,applied.aux_min_us,applied.aux_max_us,
@@ -434,7 +435,7 @@ static unsigned requiredFlags(void) {
 static bool estimateOK(timeUs_t now) {
     return (gpsHoldEstimateFlags(now)&requiredFlags())==requiredFlags();
 }
-static void invalidate(void) { h3cReset(&controller); ready=false; haveTick=false; }
+static void invalidate(void) { h3cReset(&controller); ready=false; haveTick=false; gpsHoldTelemetryState=0; }
 void gpsHoldControllerUpdate(timeUs_t now) {
     if(!ARMING_FLAG(ARMED)) {
         if(!configured || memcmp(&applied,gpsHoldConfig(),sizeof(applied))) {
@@ -504,6 +505,18 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     if(c.verticalOnly && (c.uprightOnly?rMat[2][2]:fabsf(rMat[2][2])) < cosf(c.alignFull*H3C_RAD)) {invalidate();return;}
     if(!h3cStep(&controller,&c,&i)) {invalidate();return;}
     outputStamp=(uint32_t)now;
+    // Diagnostic snapshot only: actual pilot collective vs adaptive neutral.
+    const int16_t mode=(int16_t)controller.mode;
+    gpsHoldTelemetryState=fabsf(i.pitch-controller.neutralPitch)<=c.deadbandZ?mode:-mode;
+}
+
+int16_t gpsHoldTelemetryValue(timeUs_t now) {
+    // Match output authority checks without calling outputAvailable(), which can invalidate the controller.
+    if(!configured || !gpsHoldFlightAuthority() || !controller.valid ||
+        (uint32_t)now-outputStamp>30000U || switchState()!=HOLD_AUX_ON ||
+        !powered(now) || !noConflict() || !estimateOK(now) ||
+        (applied.vertical_only && (controller.sign*rMat[2][2])<cosf(applied.align_collective_start_deg*H3C_RAD))) return 0;
+    return gpsHoldTelemetryState;
 }
 static bool outputAvailable(timeUs_t now) {
     if(!gpsHoldFlightAuthority()||!configured||!controller.valid) return false;
