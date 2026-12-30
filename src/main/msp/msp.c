@@ -1363,7 +1363,6 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
 
 #ifdef USE_GPS_HOLD
     case MSP2_GET_GPS_BOX_CONFIG:
-        if(ARMING_FLAG(ARMED)) return false;
         sbufWriteU16(dst,gpsBoxConfig()->dims.left);sbufWriteU16(dst,gpsBoxConfig()->dims.right);
         sbufWriteU16(dst,gpsBoxConfig()->dims.forward);sbufWriteU16(dst,gpsBoxConfig()->dims.rear);
         sbufWriteS16(dst,gpsBoxConfig()->dims.floor);sbufWriteS16(dst,gpsBoxConfig()->dims.ceiling);
@@ -3983,7 +3982,7 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
 
 #ifdef USE_GPS_HOLD
     case MSP2_ACK_GPS_BOX_CONFIG: {
-        if(ARMING_FLAG(ARMED)||sbufBytesRemaining(src)!=12)return MSP_RESULT_ERROR;
+        if(sbufBytesRemaining(src)!=12)return MSP_RESULT_ERROR;
         boxDimensions_t d;
         d.left=sbufReadU16(src);d.right=sbufReadU16(src);d.forward=sbufReadU16(src);d.rear=sbufReadU16(src);
         d.floor=sbufReadS16(src);d.ceiling=sbufReadS16(src);
