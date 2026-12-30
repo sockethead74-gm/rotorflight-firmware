@@ -148,12 +148,13 @@ local function syncBox(w,d)
   if w.msp then serviceMsp(w,d);return end
   -- A dirty bit is an FC event: fetch the complete snapshot, including home,
   -- then ACK the exact dimensions. Do not poll; retries are timeout-driven.
-  local retryDue=not w.lastSyncAttempt or t<w.lastSyncAttempt or t-w.lastSyncAttempt>=250
-  if dirty and d.armed==false and retryDue and not w.configAttempt then
+  local retryDue=not d.armed and (not w.lastSyncAttempt or t<w.lastSyncAttempt or t-w.lastSyncAttempt>=250)
+  local firstAttempt=not w.lastSyncAttempt
+  if dirty and not w.boxDims and (retryDue or (d.armed and firstAttempt)) and not w.configAttempt then
     w.configAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETBOX,{})
-  elseif dirty and bit(d.boxStatus,4) and bit(d.boxStatus,5) and not w.boxHome and retryDue and not w.homeAttempt then
+  elseif dirty and w.boxDims and bit(d.boxStatus,4) and bit(d.boxStatus,5) and not w.boxHome and (retryDue or (d.armed and firstAttempt)) and not w.homeAttempt then
     w.homeAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETHOME,{})
-  elseif dirty and w.boxDims and w.boxHome and d.armed==false and retryDue and not w.ackAttempt then
+  elseif dirty and w.boxDims and w.boxHome and (retryDue or (d.armed and firstAttempt)) and not w.ackAttempt then
     local a=w.boxDims
     local payload={a.left%256,floor(a.left/256),a.right%256,floor(a.right/256),
       a.forward%256,floor(a.forward/256),a.rear%256,floor(a.rear/256),
