@@ -448,7 +448,7 @@ static bool fullEstimate(timeUs_t now) {
 uint8_t gpsBoxStatus(timeUs_t now) {
     if(!boxInitialized)return 4;
     uint8_t status=boxStatus(&box);
-    if(!ARMING_FLAG(ARMED)|| (homeWindow&&(uint32_t)(now-homeArmStamp)<5000000U&&getHeadSpeedf()<100))status|=32;
+    if(!ARMING_FLAG(ARMED)|| (homeWindow&&(uint32_t)(now-homeArmStamp)<5000000U&&getHeadSpeedf()<500))status|=32;
     return status;
 }
 int16_t gpsBoxAltitude(timeUs_t now) {
@@ -501,7 +501,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     boxSync();
     const bool armed=ARMING_FLAG(ARMED);
     if(armed&&!homeWasArmed){homeArmStamp=(uint32_t)now;homeWindow=true;}
-    if(!armed || getHeadSpeedf()>=100 || (uint32_t)(now-homeArmStamp)>=5000000U)homeWindow=false;
+    if(!armed || getHeadSpeedf()>=500 || (uint32_t)(now-homeArmStamp)>=5000000U)homeWindow=false;
     homeWasArmed=armed;
     const holdAuxState_e bs=boxSwitch(), hs=switchState();
     gpsHoldState_t be;
