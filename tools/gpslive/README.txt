@@ -1,20 +1,25 @@
-GPSLive v0.6 - GPS Hold / Box Mode v0.12a
-Copy WIDGETS into radio SD root; overwrite GPSLive files.
-GPST telemetry ID 118 / SID 0x12F0 is unchanged (signed 16-bit, precision 0).
-Existing working GPST decoder remains valid. No BSTA/BALT sensors required.
-If you added them for v0.12, they are now retired; remove only IDs 119/120
-from telemetry slots if desired, preserving all others.
-Packed GPST marker bit 14: bits 0..2 Hold state, bit 3 deadband, bits 4..5
-Box state, 6 dimensions dirty, 7 unavailable, 8 captured home, 9 home read
-permitted. Other bits reserved. Legacy signed Hold-only GPST also supported.
-Use existing Alt telemetry for display; FC enforces fused relative altitude.
-No polling: one disarmed GET/ACK per sync event and a one-time captured home
-read during the existing safe window. Full-screen foreground widget only.
-Keep RF2 closed while syncing. If sync fails reopen while disarmed.
-First healthy arm captures FC home/heading. With motor power disconnected
-and blades removed, arm with Box switch off, wait for home, select Box.
-Box banner shows ARMED/ACTIVE/VIOLATED/UNAVAILABLE distinct from normal Hold.
-A box outline requires synchronized dimensions and captured home reference.
-Default small box is for walking tests only; no guaranteed containment.
-Audio clips are carried forward from GPSLive v0.5 unchanged.
-Host mock and syntax tests pass; physical radio and flight unvalidated.
+GPSLive v0.7 - GPS Hold / GPS Box v0.12b
+
+INSTALL
+Copy WIDGETS/GPSLive/main.lua to the same path on the radio SD card. Keep the
+existing WIDGETS/GPSLive/voice folder; this package does not replace audio assets.
+Keep the installed, working SCRIPTS/RF2/rf2tlm.lua and RF2BG unchanged.
+
+TELEMETRY AND SYNCHRONIZATION
+- GPST telemetry ID 118 / SID 0x12F0 remains unchanged (signed 16-bit, precision 0).
+- Existing Alt telemetry is used for relative altitude display.
+- No BSTA/BALT telemetry sensors are required.
+- No periodic MSP polling is performed.
+- FC sets the GPST data-dirty bit when home is captured or box dimensions change.
+- TX detects dirty, requests dimensions and (when captured) home/heading via MSP,
+  validates and caches the snapshot, sends the MSP acknowledgment, then waits for
+  the FC-owned dirty bit to clear.
+- Failed stages retry at a bounded rate, up to three attempts, only while the FC
+  permits the transfer. No MSP requests or retries after the safe home-read window.
+- Home read permission and home validity are separate status bits.
+
+BENCH TEST FIRST
+With motor power physically disconnected and blades removed, verify native
+Rotorflight telemetry, first-arm home capture, complete box snapshot, dirty-bit
+clearing, Box Mode boundary display, and no MSP traffic after the safe window.
+Do not rely on Box Mode as flight protection until bench testing is complete.
