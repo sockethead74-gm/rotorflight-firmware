@@ -46,6 +46,10 @@
 #include "flight/rescue.h"
 #include "flight/mixer.h"
 #include "flight/imu.h"
+#ifdef USE_GPS_HOLD
+#include "flight/gps_hold_controller.h"
+#include "drivers/time.h"
+#endif
 
 #include "io/gps.h"
 #include "io/ledstrip.h"
@@ -341,6 +345,10 @@ int telemetrySensorValue(sensor_id_e id)
             return getGovernorState();
         case TELEM_GOVERNOR_FLAGS:
             return 0;
+#ifdef USE_GPS_HOLD
+        case TELEM_GPS_HOLD_STATE:
+            return gpsHoldTelemetryValue(micros());
+#endif
 
         case TELEM_PID_PROFILE:
             return getCurrentPidProfileIndex() + 1;
@@ -541,6 +549,10 @@ bool telemetrySensorActive(sensor_id_e id)
         case TELEM_GOVERNOR_STATE:
         case TELEM_GOVERNOR_FLAGS:
             return true;
+#ifdef USE_GPS_HOLD
+        case TELEM_GPS_HOLD_STATE:
+            return true;
+#endif
 
         case TELEM_PID_PROFILE:
         case TELEM_RATES_PROFILE:
