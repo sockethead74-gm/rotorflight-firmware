@@ -484,7 +484,13 @@ static unsigned requiredFlags(void) {
 static bool estimateOK(timeUs_t now) {
     return (gpsHoldEstimateFlags(now)&requiredFlags())==requiredFlags();
 }
-static void invalidate(void) { h3cReset(&controller); boxOwner=false; ready=false; haveTick=false; gpsHoldTelemetryState=0; }
+static void invalidate(void) {
+    if(boxOwner && box.recoveryRequested) {
+        // Internal output/timing failure during automatic recovery: no silent reacquisition.
+        box.cycleRequired=true;box.state=BOX_OFF;box.unavailable=true;box.recoveryRequested=false;
+    }
+    h3cReset(&controller); boxOwner=false; ready=false; haveTick=false; gpsHoldTelemetryState=0;
+}
 void gpsHoldControllerUpdate(timeUs_t now) {
     if(!ARMING_FLAG(ARMED)) {
         if(!configured || memcmp(&applied,gpsHoldConfig(),sizeof(applied))) {
@@ -571,7 +577,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     }
     i.yaw=atan2f(i.r[1][0],i.r[0][0]);
     if(c.verticalOnly && (c.uprightOnly?rMat[2][2]:fabsf(rMat[2][2])) < cosf(c.alignFull*H3C_RAD)) {invalidate();return;}
-    if(!h3cStep(&controller,&c,&i)) {if(boxRequested){box.cycleRequired=true;box.recoveryRequested=false;}invalidate();return;}
+    if(!h3cStep(&controller,&c,&i)) {invalidate();return;}
     outputStamp=(uint32_t)now;
     // Diagnostic snapshot only: actual pilot collective vs adaptive neutral.
     const int16_t mode=(int16_t)controller.mode;

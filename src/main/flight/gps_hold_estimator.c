@@ -281,7 +281,10 @@ void gpsHoldUpdate(timeUs_t now) {
         // Receipt-time GPS fusion: mapped age used for freshness only.
         const gpsHoldBaro_t *p=pressure.valid && (int32_t)(b.end-pressure.stamp)>=0?&pressure:
             (pressure.valid && previousPressure.valid && (int32_t)(b.end-previousPressure.stamp)>=0?&previousPressure:NULL);
+        const bool hadZ=state.zStarted;
+        const uint32_t oldZ=state.startedZ;
         gpsHoldStep(&state,b.end,b.a,true,b.mag,g,p,(float)gpsHoldConfig()->baro_drift_tau_s);
+        if(hadZ && (!state.zStarted || oldZ!=state.startedZ))gpsBoxResetReference();
         lastBin=b.end; rawUp=b.a[2];
     }
     gpsHoldControllerUpdate(now);
