@@ -33,10 +33,41 @@ jobs:
         run: |
           python3 -m pip install intelhex==2.3.0
           python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-gps-hold.12b NEXUS_X
+      - name: Assemble complete installation package
+        run: |
+          mkdir -p package/Firmware package/SDCard/SCRIPTS package/SDCard/WIDGETS/GPSLive
+          cp obj/rotorflight_4.6.0-gps-hold.12b_NEXUS_X.hex package/Firmware/
+          cp -R tools/gps-hold-lua/SCRIPTS/RF2 package/SDCard/SCRIPTS/
+          cp tools/gpslive/main.lua package/SDCard/WIDGETS/GPSLive/main.lua
+          cat > package/INSTALL.txt <<'EOF'
+          GPS HOLD / GPS BOX v0.12b - NEXUS-X INSTALLATION
+
+          1. Flash the HEX in Firmware to the Nexus-X flight controller.
+          2. Copy the contents of SDCard to the EdgeTX SD-card root, merging folders.
+          3. Remove cached .luac files for the included RF2 scripts and restart the radio.
+          4. Keep your existing SCRIPTS/RF2/rf2tlm.lua (the working v0.7a-compatible
+             telemetry decoder) unchanged. This package does not replace it.
+          5. Keep your existing WIDGETS/GPSLive/voice folder; this package replaces
+             only WIDGETS/GPSLive/main.lua.
+          6. GPS Hold and GPS Box are separate configurator menus. Save settings
+             while disarmed.
+
+          TESTING:
+          - First test with motor power physically disconnected and blades removed.
+          - Confirm native Rotorflight telemetry remains live.
+          - Confirm home and box dimensions synchronize and the GPST dirty flag clears.
+          - Confirm no MSP transfers occur after the safe home-read window closes.
+          - Do not rely on Box Mode as flight protection until bench tests pass.
+
+          This is a development build. Physical radio and flight validation are outstanding.
+          EOF
+          cd package && zip -qr Rotorflight_GPS_Hold_v0.12b_NexusX_Install.zip Firmware SDCard INSTALL.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: rotorflight-gps-hold.12b-nexus-x
-          path: obj/rotorflight_4.6.0-gps-hold.12a_NEXUS_X.hex
+          name: rotorflight-gps-hold-v0.12b-nexus-x-complete
+          path: |
+            obj/rotorflight_4.6.0-gps-hold.12b_NEXUS_X.hex
+            package/Rotorflight_GPS_Hold_v0.12b_NexusX_Install.zip
           if-no-files-found: error
 
 
