@@ -93,9 +93,11 @@ local function serviceMsp(w,d)
       (d.armed and (not bit(d.boxStatus,2) or not bit(d.boxStatus,5) or (p.cmd~=GETBOX and p.cmd~=GETHOME and p.cmd~=ACKBOX))) or
       getTime()-p.start>160 then
     w.msp=nil
-    if p.cmd==GETBOX then w.configAttempt=nil
-    elseif p.cmd==GETHOME then w.homeAttempt=nil
-    elseif p.cmd==ACKBOX then w.ackAttempt=nil end
+    if not d.armed then
+      if p.cmd==GETBOX then w.configAttempt=nil
+      elseif p.cmd==GETHOME then w.homeAttempt=nil
+      elseif p.cmd==ACKBOX then w.ackAttempt=nil end
+    end
     return
   end
   if p.pos<=#p.b then
@@ -150,11 +152,11 @@ local function syncBox(w,d)
   -- then ACK the exact dimensions. Do not poll; retries are timeout-driven.
   local retryDue=not d.armed and (not w.lastSyncAttempt or t<w.lastSyncAttempt or t-w.lastSyncAttempt>=250)
   local firstAttempt=not w.lastSyncAttempt
-  if dirty and not w.boxDims and (retryDue or (d.armed and firstAttempt)) and not w.configAttempt then
+  if dirty and not w.boxDims and (retryDue or d.armed) and not w.configAttempt then
     w.configAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETBOX,{})
-  elseif dirty and w.boxDims and bit(d.boxStatus,4) and bit(d.boxStatus,5) and not w.boxHome and (retryDue or (d.armed and firstAttempt)) and not w.homeAttempt then
+  elseif dirty and w.boxDims and bit(d.boxStatus,4) and bit(d.boxStatus,5) and not w.boxHome and (retryDue or d.armed) and not w.homeAttempt then
     w.homeAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETHOME,{})
-  elseif dirty and w.boxDims and (w.boxHome or not bit(d.boxStatus,4)) and (retryDue or (d.armed and firstAttempt)) and not w.ackAttempt then
+  elseif dirty and w.boxDims and (w.boxHome or not bit(d.boxStatus,4)) and (retryDue or d.armed) and not w.ackAttempt then
     local a=w.boxDims
     local payload={a.left%256,floor(a.left/256),a.right%256,floor(a.right/256),
       a.forward%256,floor(a.forward/256),a.rear%256,floor(a.rear/256),
