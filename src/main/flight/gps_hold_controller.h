@@ -44,6 +44,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *in);
 #include "common/time.h"
 void gpsHoldControllerUpdate(timeUs_t now);
 bool gpsHoldFlightAuthority(void);
+int16_t gpsHoldTelemetryValue(timeUs_t now);
 float gpsHoldApplyRate(timeUs_t now,unsigned axis,float manual);
 float gpsHoldApplyCollective(timeUs_t now,float manual);
 enum { H3C_LOG_COUNT=50 };
