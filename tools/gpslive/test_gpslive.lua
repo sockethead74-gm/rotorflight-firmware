@@ -301,7 +301,7 @@ for _,size in ipairs({{800,480},{480,272},{640,360},{160,80}}) do
     for i=1,12 do frame() end
     assert(w.boxDims and w.boxDims.floor==-5 and #commands==2 and commands[1]==0x4F0C and commands[2]==0x4F0D)
     for i=1,10 do frame() end;assert(#commands==2,"periodic request")
-    set("ARM",1);set("GPST",16384+48*16);set("Alt",0)
+    set("ARM",1);set("GPST",16384+52*16);set("Alt",0)
     for i=1,5 do frame() end
     assert(w.boxHome and math.abs(w.boxHome.heading-90)<0.01 and #commands==3 and commands[3]==0x4F0E)
     set("GPST",16384+17*16);frame();label("BOX ARMED")
