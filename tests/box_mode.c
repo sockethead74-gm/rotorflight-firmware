@@ -46,6 +46,25 @@ int main(void) {
     CHECK(boxAcknowledge(&b,changed,false));CHECK(!b.dirty);
     CHECK(boxSetDimensions(&b,changed,false));CHECK(!b.dirty);
     changed.ceiling=-5;CHECK(!boxSetDimensions(&b,changed,false));CHECK(!b.dirty);
+    // Home capture raises the data-sync dirty bit independently of the
+    // Box Mode configuration lockout. Exact snapshot ACK clears it.
+    boxInit(&b,test);CHECK(b.dirty&&b.dataDirty);
+    CHECK(boxAcknowledge(&b,test,false));CHECK(!b.dirty&&!b.dataDirty);
+    i=base();i.armed=false;boxUpdate(&b,&i);i.armed=true;boxUpdate(&b,&i);
+    CHECK(b.refValid&&b.dataDirty&&!b.dirty);
+    changed=test;changed.forward++;
+    CHECK(!boxAcknowledgeData(&b,changed,true,true));
+    CHECK(b.dataDirty);
+    CHECK(!boxAcknowledgeData(&b,test,true,false));
+    CHECK(b.dataDirty);
+    CHECK(boxAcknowledgeData(&b,test,true,true));
+    CHECK(!b.dataDirty&&!b.dirty);
+    CHECK(boxSetDimensions(&b,changed,false));
+    CHECK(b.dataDirty&&!b.dirty);
+    CHECK(!boxAcknowledgeData(&b,changed,true,true));
+    CHECK(b.dataDirty);
+    CHECK(boxAcknowledgeData(&b,changed,false,true));
+    CHECK(!b.dataDirty&&!b.dirty);
     // East-facing takeoff; relative altitude/rotation.
     boxInit(&b,test);boxAcknowledge(&b,test,false);i=base();i.headingRad=1.57079632679f;
     boxUpdate(&b,&i);i.armed=true;boxUpdate(&b,&i);i.p[0]=8;i.p[1]=24;i.p[2]=4;
