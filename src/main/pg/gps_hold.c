@@ -57,7 +57,17 @@ PG_RESET_TEMPLATE(gpsHoldConfig_t, gpsHoldConfig,
     .slew_vert_accel_time_x10=10,
     .slew_vert_decel_time_x10=5,
     .slew_vert_accel_jerk_x10=50,
-    .slew_vert_decel_jerk_x10=100
+    .slew_vert_decel_jerk_x10=100,
+    .override_pct=5,
+    .waypoint_aux_channel=0,
+    .waypoint_aux_min_us=1700,
+    .waypoint_aux_max_us=2100,
+    .waypoint_forward_x10=0,
+    .waypoint_right_x10=0,
+    .waypoint_up_x10=0,
+    .waypoint_velocity_x10=10,
+    .waypoint_position_tolerance_cm=50,
+    .waypoint_velocity_tolerance_x10=3
 );
 #endif
 
