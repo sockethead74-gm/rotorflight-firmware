@@ -25,9 +25,10 @@ static bool configOK(const h3cConfig_t *c) {
         c->pitchMin,c->pitchMax,c->maxXY,c->maxZ,c->minZ,c->deadbandXY,c->deadbandZ,
         c->slewDecel,c->slewAccelTime,c->slewDecelTime,c->slewAccelJerk,c->slewDecelJerk,c->accelFF,
         c->slewAccelZ,c->slewDecelZ,c->slewAccelTimeZ,c->slewDecelTimeZ,c->slewAccelJerkZ,c->slewDecelJerkZ,
-        c->integralMax,c->tiltLow,c->tiltLowSpeed,c->tiltHighSpeed,c->airflowComp,c->rotorRadius};
+        c->integralMax,c->tiltLow,c->tiltLowSpeed,c->tiltHighSpeed,c->airflowComp,c->rotorRadius,c->dragPct[0],c->dragPct[1],c->dragPct[2]};
     for(unsigned j=0;j<sizeof(values)/sizeof(values[0]);j++) if(!gpsHoldImuFinite(values[j])) return false;
-    return c->trackingTolerance>=0&&c->trackingTolerance<=1&&c->kpRadial>0&&c->kiRadial>=0&&c->kdRadial>=0&&c->kpAxial>0&&c->kiAxial>=0&&c->kdAxial>=0&&c->brakingAccel>0&&c->slewAccel>0&&
+    return c->dragPct[0]>=0 && c->dragPct[0]<=100 && c->dragPct[1]>=0 && c->dragPct[1]<=100 && c->dragPct[2]>=0 && c->dragPct[2]<=100 &&
+        c->trackingTolerance>=0&&c->trackingTolerance<=1&&c->kpRadial>0&&c->kiRadial>=0&&c->kdRadial>=0&&c->kpAxial>0&&c->kiAxial>=0&&c->kdAxial>=0&&c->brakingAccel>0&&c->slewAccel>0&&
         c->jerk>0 && c->brakingMin>=0 && c->brakingMin<=c->brakingAccel && c->brakingTime>0 && c->brakingAccel<=100.0f&&c->slewAccel<=100.0f&&c->rate>0&&c->angularAccel>0&&c->alignStart<=90&&
         c->alignFull>=0&&c->alignFull<c->alignStart&&c->exitSpeed>0&&c->settle>0&&c->blend>=0&&
         c->hoverPitch>0&&c->pitchMin<0&&c->pitchMax>0&&c->pitchMin<=-c->hoverPitch&&
@@ -333,6 +334,17 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     bool saturated=false;
     memcpy(s->accel,raw,sizeof(raw));
     memcpy(s->thrust,raw,sizeof(raw)); s->thrust[2]+=H3C_G;
+    // R maps body to earth; use actual estimated ground-relative velocity.
+    // Model external drag, then subtract it from the required rotor acceleration.
+    // The coefficient is normalized to percent of weight at 20 m/s.
+    if(c->dragPct[0] || c->dragPct[1] || c->dragPct[2]) {
+        for(unsigned b=0;b<3;b++) {
+            float vb=0;
+            for(unsigned e=0;e<3;e++) vb+=i->r[e][b]*i->v[e];
+            const float compensate=(H3C_G/40000.0f)*c->dragPct[b]*vb*fabsf(vb);
+            for(unsigned e=c->verticalOnly?2:0;e<3;e++) s->thrust[e]+=i->r[e][b]*compensate;
+        }
+    }
     // Gravity and drag arrest a climb; do not request downward earth thrust.
     if(!s->established && !s->initialSlew && i->v[2]>0 && s->thrust[2]<0) {
         s->thrust[2]=0;s->limitFlags|=H3C_LIMIT_UP_THRUST;
@@ -616,6 +628,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
         .integralMax=applied.integral_accel_max_x10*.1f,.tiltLow=applied.tilt_low_deg,
         .tiltLowSpeed=applied.tilt_low_speed_x10*.1f,.tiltHighSpeed=applied.tilt_high_speed_x10*.1f,
         .airflowComp=applied.airflow_comp_pct*.01f,.rotorRadius=applied.rotor_radius_mm*.001f,
+        .dragPct={applied.drag_x_pct,applied.drag_y_pct,applied.drag_z_pct},
         .uprightOnly=applied.upright_only,.verticalOnly=applied.vertical_only
     };
     if(boxRequested){c.uprightOnly=true;c.verticalOnly=false;c.maxXY=c.maxZ=c.minZ=0;}
@@ -651,7 +664,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     if(!h3cStep(&controller,&c,&i)) {invalidate();return;}
     outputStamp=(uint32_t)now;
     // Diagnostic snapshot only: actual pilot collective vs adaptive neutral.
-    const int16_t mode=(int16_t)controller.mode;
+    const int16_t mode=h3cTelemetryMode(&controller);
     gpsHoldTelemetryState=fabsf(i.pitch-controller.neutralPitch)<=c.deadbandZ?mode:-mode;
 }
 

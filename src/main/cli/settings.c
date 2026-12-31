@@ -1117,6 +1117,9 @@ const clivalue_t valueTable[] = {
     { "gps_waypoint_up_x10", VAR_INT16 | MASTER_VALUE, .config.minmax = { -5000, 5000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_up_x10) },
     { "gps_waypoint_velocity_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 200 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_velocity_x10) },
     { "gps_waypoint_position_tolerance_cm", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 10, 500 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_position_tolerance_cm) },
+    { "gps_hold_drag_x_pct", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, drag_x_pct) },
+    { "gps_hold_drag_y_pct", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, drag_y_pct) },
+    { "gps_hold_drag_z_pct", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, drag_z_pct) },
     { "gps_waypoint_velocity_tolerance_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 20 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_velocity_tolerance_x10) },
 #endif
 
@@ -1868,4 +1871,5 @@ const clivalue_t valueTable[] = {
 const uint16_t valueTableEntryCount = ARRAYLEN(valueTable);
 
 STATIC_ASSERT(LOOKUP_TABLE_COUNT == ARRAYLEN(lookupTables), LOOKUP_TABLE_COUNT_incorrect);
+
 

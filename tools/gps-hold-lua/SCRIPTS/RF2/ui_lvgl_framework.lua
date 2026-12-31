@@ -157,7 +157,7 @@ end
 ui.showPage = function()
     if not Page then return end -- might happen if the user returned to the main menu right after saving.
     Page.back = function() ui.showMainMenu() end
-    rf2.executeScript("LVGL/page").show(Page)
+    rf2.executeScript(Page.gpsSticky and "LVGL/gpsPage" or "LVGL/page").show(Page)
     ui.state = ui.status.pages
     ui.previousState = ui.status.pages
 end

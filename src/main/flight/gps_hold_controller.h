@@ -9,6 +9,7 @@ typedef struct {
     float slewAccelZ,slewDecelZ,slewAccelTimeZ,slewDecelTimeZ,slewAccelJerkZ,slewDecelJerkZ;
     float hoverPitch,pitchMin,pitchMax,maxXY,maxZ,minZ,deadbandXY,deadbandZ;
     float integralMax,tiltLow,tiltLowSpeed,tiltHighSpeed,airflowComp,rotorRadius;
+    float dragPct[3]; // drag/weight in percent at 20 m/s, body axes
     bool uprightOnly,verticalOnly;
 } h3cConfig_t;
 typedef struct {
@@ -42,6 +43,8 @@ typedef struct {
     bool neutralCaptured;
     bool established, neutralReady, saturated, valid;
 } h3cState_t;
+// Telemetry-only state: preserve the internal trajectory mode.
+static inline int16_t h3cTelemetryMode(const h3cState_t *s) { return s->waypointActive ? 5 : (int16_t)s->mode; }
 void h3cReset(h3cState_t *s);
 bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *in);
 #ifdef USE_GPS_HOLD

@@ -5,6 +5,6 @@
 static inline int16_t gpsHoldPackTelemetry(int16_t hold, uint8_t box)
 {
     const unsigned mode = hold < 0 ? -(int32_t)hold : hold;
-    return (int16_t)(0x4000u | (mode <= 4 ? mode : 0u) |
-        (hold > 0 && mode <= 4 ? 8u : 0u) | ((unsigned)(box & 63u) << 4));
+    return (int16_t)(0x4000u | (mode <= 5 ? mode : 0u) |
+        (hold > 0 && mode <= 5 ? 8u : 0u) | ((unsigned)(box & 63u) << 4));
 }

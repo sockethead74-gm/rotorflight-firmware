@@ -67,7 +67,8 @@ PG_RESET_TEMPLATE(gpsHoldConfig_t, gpsHoldConfig,
     .waypoint_up_x10=0,
     .waypoint_velocity_x10=10,
     .waypoint_position_tolerance_cm=50,
-    .waypoint_velocity_tolerance_x10=3
+    .waypoint_velocity_tolerance_x10=3,
+    .drag_x_pct=14,.drag_y_pct=43,.drag_z_pct=21
 );
 #endif
 

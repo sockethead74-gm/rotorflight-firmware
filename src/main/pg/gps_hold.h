@@ -71,7 +71,10 @@ typedef struct {
     uint16_t waypoint_velocity_x10;
     uint16_t waypoint_position_tolerance_cm;
     uint16_t waypoint_velocity_tolerance_x10;
+    uint16_t reserved_v13_padding; // preserve the full 128-byte PG5 prefix
+    uint16_t drag_x_pct, drag_y_pct, drag_z_pct; // percent of weight at 20 m/s
 } gpsHoldConfig_t;
+_Static_assert(offsetof(gpsHoldConfig_t,drag_x_pct)==128,"PG5 v0.13 prefix");
 #ifndef GPS_HOLD_CONFIG_HOST_TEST
 PG_DECLARE(gpsHoldConfig_t, gpsHoldConfig);
 #endif
@@ -157,6 +160,7 @@ static inline bool gpsHoldConfigValid(const gpsHoldConfig_t *c, unsigned maxAux)
 
 
         c->tilt_low_deg<=90 && c->tilt_low_speed_x10<=655340U && c->tilt_high_speed_x10>=10U && c->tilt_high_speed_x10<=655350U && c->tilt_low_speed_x10<c->tilt_high_speed_x10 &&
+        c->drag_x_pct<=100 && c->drag_y_pct<=100 && c->drag_z_pct<=100 &&
         c->airflow_comp_pct<=100 && c->rotor_radius_mm>0 &&
         c->aux_min_us<c->aux_max_us &&
         c->override_pct<=100 &&
@@ -239,6 +243,8 @@ static inline gpsHoldConfig_t gpsHoldDefaults(void) {
         .waypoint_velocity_x10=10,
         .waypoint_position_tolerance_cm=50,
         .waypoint_velocity_tolerance_x10=3,
+        .drag_x_pct=14,.drag_y_pct=43,.drag_z_pct=21,
     };
 }
+
 

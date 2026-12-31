@@ -1,9 +1,9 @@
--- GPSLive v0.6 | Read-only Rotorflight telemetry for EdgeTX 2.12.6
+-- GPSLive v0.14 | persistent map / selectable RF2 diagnostics for EdgeTX 2.12.6
 -- GPSLive: event-driven MSP config and captured home; no periodic polling.
 local NAME = "GPSLive"
 local DIR = "/WIDGETS/GPSLive/voice/"
-local STATES = {[0]="OFF","ALIGN","BRAKE","POSITION HOLD","SLEW"}
-local SOUNDS = {[0]="off","align","brake","hold","slew"}
+local STATES = {[0]="OFF","ALIGN","BRAKE","POSITION HOLD","SLEW","WAYPOINT"}
+local SOUNDS = {[0]="off","align","brake","hold","slew","waypoint"}
 local pi, sin, cos, sqrt, floor, abs = math.pi, math.sin, math.cos, math.sqrt, math.floor, math.abs
 local rad = pi / 180
 local function round(x) return floor(x + 0.5) end
@@ -29,11 +29,22 @@ local function palette()
        cyan=rgb(100,214,245), red=rgb(247,77,80), gray=rgb(51,65,81)}
 end
 -- Rotorflight already applies magnetic declination.
-local options={}
-local function create(zone,opts)
-  return {zone=zone,model={},ids={},lastSample=nil}
+-- EdgeTX Widget Settings: Debug OFF = normal map; ON = diagnostics.
+-- EdgeTX BOOL widget options are numeric: 0 = map, 1 = diagnostics.
+local options={{"Debug",BOOL,0}}
+local function debugEnabled(opts)
+  local v=opts and opts.Debug
+  if v==nil and opts then v=opts[1] end
+  return v==1 or v==true
 end
-local function update(w,opts) end
+local function create(zone,opts)
+  opts=opts or {}
+  return {zone=zone,options=opts,debugMode=debugEnabled(opts),model={},ids={},lastSample=nil,dbg={}}
+end
+local function update(w,opts)
+  w.options=opts or {}
+  w.debugMode=debugEnabled(w.options)
+end
 local function read(w,name)
   local id=w.ids[name]
   if not id then
@@ -51,7 +62,7 @@ local function num(w,name)
   if type(v)~="number" or v~=v or abs(v)==math.huge then return nil,false end
   return v,fresh
 end
-local function monitorAudio(w,mode,inside,now)
+local function monitorAudio(w,mode,inside,now,armed,arming)
   -- A missing/invalid source breaks the audio baseline; never synthesize a
   -- transition from a lost or newly discovered source.
   local prev=w.audioMode
@@ -59,7 +70,12 @@ local function monitorAudio(w,mode,inside,now)
     w.audioMode,w.audioInside,w.pendingVoice=nil,nil,nil
     return
   end
-  if prev~=nil and mode~=prev then w.pendingVoice=mode end
+  if prev~=nil and mode~=prev then
+    if mode==0 and (armed~=true or arming) then w.pendingVoice=nil
+    else w.pendingVoice=mode end
+  end
+  -- Manual is a return-to-pilot alert, not an arming/disarming announcement.
+  if w.pendingVoice==0 and (armed~=true or arming) then w.pendingVoice=nil end
   if w.pendingVoice~=nil and playFile and
       (not w.lastVoice or now<w.lastVoice or now-w.lastVoice>=60) then
     playFile(DIR..SOUNDS[w.pendingVoice]..".wav")
@@ -75,120 +91,77 @@ local function monitorAudio(w,mode,inside,now)
   end
   w.audioMode,w.audioInside=mode,inside
 end
--- MSPv2 over CRSF, RF2-compatible 7-byte chunking. Foreground-only, bounded.
-local GETBOX, ACKBOX, GETHOME=0x4F0C,0x4F0D,0x4F0E
-local MAX_SYNC_ATTEMPTS=3
-local function u16(a,i) return a[i]+256*a[i+1] end
-local function s16(a,i) local x=u16(a,i);return x>=32768 and x-65536 or x end
-local function s32(a,i) local x=u16(a,i)+65536*u16(a,i+2);return x>=2147483648 and x-4294967296 or x end
+-- RF2 owns CRSF; GPSLive reads only the validated shared-memory mailbox.
+local BRIDGE_SIG=0x47504237
 local function bit(v,n) return floor(v/2^n)%2==1 end
-local function beginMsp(w,cmd,payload)
-  local b={0,cmd%256,floor(cmd/256),#payload,0}
-  for _,v in ipairs(payload) do b[#b+1]=v end
-  w.msp={cmd=cmd,b=b,pos=1,seq=0,start=getTime()}
+local function shm(i)
+  if type(getShmVar)~="function" then return nil end
+  local v=getShmVar(i)
+  return type(v)=="number" and v or nil
 end
-local function serviceMsp(w,d)
-  local p=w.msp
-  if not p then return end
-  -- ACK is a one-way confirmation. The FC-owned dirty bit is the ACK-of-ACK;
-  -- do not wait for or consume an MSP reply to the ACK command.
-  if p.cmd==ACKBOX and p.pos>#p.b then
-    w.msp=nil;w.ackSentAt=getTime();return
-  end
-  local transferAllowed=d.armed==false or (d.boxStatus~=nil and bit(d.boxStatus,5))
-  if d.boxStatus==nil or d.armed==nil or
-      (d.armed and (not bit(d.boxStatus,2) or not transferAllowed or (p.cmd~=GETBOX and p.cmd~=GETHOME and p.cmd~=ACKBOX))) or
-      getTime()-p.start>160 then
-    w.msp=nil
-    if transferAllowed then
-      if p.cmd==GETBOX then w.configAttempt=nil
-      elseif p.cmd==GETHOME then w.homeAttempt=nil
-      elseif p.cmd==ACKBOX then w.ackAttempt=nil end
-    end
-    return
-  end
-  if p.pos<=#p.b then
-    if not crossfireTelemetryPush() then return end
-    local f={0xC8,0xEA,0x40+p.seq+(p.pos==1 and 16 or 0)}
-    for k=p.pos,math.min(p.pos+6,#p.b) do f[#f+1]=p.b[k] end
-    if crossfireTelemetryPush(0x7C,f) then p.pos=p.pos+7;p.seq=(p.seq+1)%16 end
-    return
-  end
-  local typ,a=crossfireTelemetryPop()
-  if typ~=0x7B or type(a)~="table" or #a<3 or a[1]~=0xEA or a[2]~=0xC8 then return end
-  local stat=a[3]
-  if bit(stat,4) then
-    if #a<8 or floor(stat/32)%4~=2 or u16(a,5)~=p.cmd then return end
-    if bit(stat,7) then
-      w.msp=nil
-      if transferAllowed then
-        if p.cmd==GETBOX then w.configAttempt=nil
-        elseif p.cmd==GETHOME then w.homeAttempt=nil
-        elseif p.cmd==ACKBOX then w.ackAttempt=nil end
-      end
-      return
-    end
-    p.rx={};p.size=u16(a,7);p.remote=stat%16
-    if p.size>12 then
-      w.msp=nil
-      if transferAllowed then
-        if p.cmd==GETBOX then w.configAttempt=nil
-        elseif p.cmd==GETHOME then w.homeAttempt=nil
-        elseif p.cmd==ACKBOX then w.ackAttempt=nil end
-      end
-      return
-    end
-    for k=9,math.min(#a,8+p.size) do p.rx[#p.rx+1]=a[k] end
-  elseif p.rx and stat%16==(p.remote+1)%16 then
-    p.remote=stat%16
-    for k=4,math.min(#a,3+p.size-#p.rx) do p.rx[#p.rx+1]=a[k] end
-  else return end
-  if not p.rx or #p.rx<p.size then return end
-  w.msp=nil
-  local a=p.rx
-  if p.cmd==GETBOX and #a==12 then
-    local b={left=u16(a,1),right=u16(a,3),forward=u16(a,5),rear=u16(a,7),floor=s16(a,9),ceiling=s16(a,11)}
-    if b.left<=500 and b.right<=500 and b.forward<=500 and b.rear<=500 and b.left+b.right>0 and b.forward+b.rear>0 and b.floor>=-100 and b.ceiling>0 and b.ceiling<=500 and b.floor<b.ceiling then
-      w.boxDims=b;w.lastSyncAttempt=nil
-    else w.configAttempt=nil end
-  elseif p.cmd==GETHOME and #a==10 then
-    local lat,lon,heading=s32(a,1)/1e7,s32(a,5)/1e7,u16(a,9)/100
-    if abs(lat)<=90 and abs(lon)<=180 and heading<360 then
-      w.boxHome={lat=lat,lon=lon,heading=heading,coslat=cos(lat*rad)}
-      w.home=w.boxHome;w.lastSyncAttempt=nil
-    end
-  end
-end
-local function syncBox(w,d)
-  if not crossfireTelemetryPush or not crossfireTelemetryPop then return end
+local function readBridgeDiagnostics(w)
+  local g=w.dbg
+  g.bridgePresent=shm(1)==BRIDGE_SIG
+  g.bridgeEpoch=shm(2)
+  g.bridgeMask=shm(3) or 0
+  g.bridgeHeartbeat=shm(14)
+  g.bridgeCode=shm(15) or 0
+  local packed=shm(16) or 0
+  local function nibble(n) return floor(packed/2^(4*n))%16 end
+  g.boxReq=nibble(0);g.homeReq=nibble(1);g.ackReq=nibble(2)
+  g.txFrames=nibble(3);g.rxFrames=nibble(4);g.responses=nibble(5)
+  g.timeouts=nibble(6);g.errors=nibble(7)
   local t=getTime()
-  if not w.lastForeground or t-w.lastForeground>100 or t<w.lastForeground then
-    w.configAttempt=nil;w.homeAttempt=nil;w.ackAttempt=nil;w.msp=nil
+  g.bridgeFresh=g.bridgeHeartbeat~=nil and g.bridgeHeartbeat>0 and
+    t>=g.bridgeHeartbeat-1 and t-(g.bridgeHeartbeat-1)<=150
+  local names={[0]="IDLE",[1]="MSP PENDING",[2]="GATE CLOSED",[3]="MSP ERROR",[4]="TIMEOUT"}
+  g.bridgeState=names[g.bridgeCode] or ("CODE "..tostring(g.bridgeCode))
+end
+local function readBridge(w,d)
+  readBridgeDiagnostics(w)
+  if not w.dbg.bridgePresent then
+    w.dbg.stage="WAIT RF2 BRIDGE";w.home=w.boxHome or w.home;return
   end
-  w.lastForeground=t
-  if d.boxStatus==nil or d.armed==nil then w.msp=nil;w.configAttempt=nil;w.homeAttempt=nil;return end
-  local dirty=bit(d.boxStatus,2)
-  if w.lastDirty~=nil and dirty~=w.lastDirty then w.configAttempt=nil;w.homeAttempt=nil;w.ackAttempt=nil;w.ackSentAt=nil;w.configRetries=0;w.homeRetries=0;w.ackRetries=0;w.lastSyncAttempt=nil;if dirty then w.boxDims=nil;w.boxHome=nil;w.home=nil end end
-  w.lastDirty=dirty
-  if w.msp then serviceMsp(w,d);return end
-  -- A dirty bit is an FC event: fetch the complete snapshot, including home,
-  -- then ACK the exact dimensions. Do not poll; retries are timeout-driven.
-  local transferAllowed=d.armed==false or bit(d.boxStatus,5)
-  local retryDue=not w.lastSyncAttempt or t<w.lastSyncAttempt or t-w.lastSyncAttempt>=250
-  if dirty and w.ackAttempt and w.ackSentAt and retryDue and transferAllowed then
-    w.ackAttempt=nil;w.ackSentAt=nil
+  local t=getTime()
+  local hb=w.dbg.bridgeHeartbeat
+  local epoch=w.dbg.bridgeEpoch
+  if not w.dbg.bridgeFresh or not epoch or epoch<=0 then
+    w.dbg.stage="WAIT RF2 TELEMETRY";w.home=w.boxHome or w.home;return
   end
-  if dirty and transferAllowed and not w.boxDims and retryDue and not w.configAttempt and (w.configRetries or 0)<MAX_SYNC_ATTEMPTS then
-    w.configRetries=(w.configRetries or 0)+1;w.configAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETBOX,{})
-  elseif dirty and transferAllowed and w.boxDims and bit(d.boxStatus,4) and not w.boxHome and retryDue and not w.homeAttempt and (w.homeRetries or 0)<MAX_SYNC_ATTEMPTS then
-    w.homeRetries=(w.homeRetries or 0)+1;w.homeAttempt=true;w.lastSyncAttempt=t;beginMsp(w,GETHOME,{})
-  elseif dirty and transferAllowed and w.boxDims and (w.boxHome or not bit(d.boxStatus,4)) and retryDue and not w.ackAttempt and (w.ackRetries or 0)<MAX_SYNC_ATTEMPTS then
-    w.ackRetries=(w.ackRetries or 0)+1;local a=w.boxDims
-    local payload={a.left%256,floor(a.left/256),a.right%256,floor(a.right/256),
-      a.forward%256,floor(a.forward/256),a.rear%256,floor(a.rear/256),
-      a.floor%256,floor((a.floor%65536)/256),a.ceiling%256,floor(a.ceiling/256)}
-    w.ackAttempt=true;w.lastSyncAttempt=t;w.ackSentAt=nil;beginMsp(w,ACKBOX,payload)
+  if w.bridgeEpoch~=epoch then
+    -- A new RF2 epoch means a new radio/bridge session; do not carry a stale
+    -- takeoff reference across it. Ordinary disarm does not change the epoch.
+    w.boxDims=nil;w.boxHome=nil;w.home=nil;w.bridgeEpoch=epoch
   end
+  local m=w.dbg.bridgeMask
+  if bit(m,0) then
+    local b={left=shm(4),right=shm(5),forward=shm(6),rear=shm(7),floor=shm(8),ceiling=shm(9)}
+    if b.left and b.right and b.forward and b.rear and b.floor and b.ceiling and
+      b.left>=0 and b.left<=500 and b.right>=0 and b.right<=500 and
+      b.forward>=0 and b.forward<=500 and b.rear>=0 and b.rear<=500 and
+      b.left+b.right>0 and b.forward+b.rear>0 and b.floor>=-100 and
+      b.ceiling>0 and b.ceiling<=500 and b.floor<b.ceiling then
+      w.boxDims=b
+    end
+  end
+  -- Keep the last verified home reference across disarm and temporary mailbox
+  -- invalidation. A new RF2 bridge epoch above is the explicit power/reconnect reset.
+  if bit(m,1) and d.boxStatus and bit(d.boxStatus,4) then
+    local lat,lon,hd=shm(10),shm(11),shm(12)
+    if lat and lon and hd and abs(lat)<=900000000 and abs(lon)<=1800000000 and hd>=0 and hd<36000 then
+      w.boxHome={lat=lat/1e7,lon=lon/1e7,heading=hd/100,coslat=cos(lat/1e7*rad)}
+      w.dbg.homeLat,w.dbg.homeLon,w.dbg.homeHeading=lat/1e7,lon/1e7,hd/100
+    end
+  end
+  w.home=w.boxHome or w.home
+  local dirty= d.boxStatus~=nil and bit(d.boxStatus,2)
+  if not dirty and w.boxDims and w.boxHome then w.dbg.stage="SYNC COMPLETE"
+  elseif dirty and not w.boxDims then
+    w.dbg.stage=(w.dbg.bridgeCode==4 and "GET BOX TIMEOUT" or "WAIT BOX DIMS")
+  elseif dirty and bit(d.boxStatus,4) and not w.boxHome then
+    w.dbg.stage=(w.dbg.bridgeCode==4 and "GET HOME TIMEOUT" or "WAIT HOME")
+  elseif dirty then w.dbg.stage="WAIT ACK / DIRTY CLEAR"
+  else w.dbg.stage=w.dbg.bridgeState end
 end
 local boxSounds={[1]="boxarmed",[2]="boxactive",[3]="boxviolated",[4]="boxunavailable"}
 local function monitorBoxAudio(w,d)
@@ -209,8 +182,9 @@ local function sample(w)
   d.lq=num(w,"RQly")
   d.sats=num(w,"Sats")
   d.alt=num(w,"Alt")
-  local gpst=num(w,"GPST")
-  local packed=gpst and gpst==floor(gpst) and gpst>=16384 and gpst<=17407 and gpst%8<=4
+  local gpst,gpstFresh=num(w,"GPST")
+  d.rawGPST,d.gpstFresh=gpst,gpstFresh
+  local packed=gpst and gpst==floor(gpst) and gpst>=16384 and gpst<=17407 and gpst%8<=5
   d.boxStatus=packed and floor(gpst/16)%64 or nil
   d.boxAltitude=d.alt
   d.speed=num(w,"GSpd")
@@ -231,6 +205,7 @@ local function sample(w)
   if not d.lat then w.gpsSeenFresh=nil
   elseif gfresh then w.gpsSeenFresh=true end
   local arm,afresh=num(w,"ARM")
+  d.rawARM,d.armFresh=arm,afresh
   -- ARM flags: bit 0 ARMED, bit 1 WAS_EVER_ARMED (set on first disarm),
   -- bit 2 WAS_ARMED_WITH_PREARM. Ignore bit 2 for session detection.
   d.armed=nil
@@ -239,13 +214,8 @@ local function sample(w)
     d.armed=arm%2==1
     ever=floor(arm/2)%2==1
   end
-  -- Only fresh, explicit disarmed + never-armed telemetry clears a home.
-  -- Do not clear on loss of telemetry or during the first armed flight.
-  if afresh and d.armed==false and ever==false and w.home then
-    w.home=nil;w.boxHome=nil;w.boxDims=nil;w.configAttempt=nil;w.homeAttempt=nil
-    -- Do not reuse pre-restart freshness records for a new capture.
-    w.gpsSeenFresh,w.headingSeenFresh=nil,nil
-  end
+  -- Home is a takeoff reference, not an arming-state display. Keep the last
+  -- verified reference and box dimensions through disarm/rearm cycles.
   -- A valid sensor must have been observed fresh since startup/reset/loss,
   -- and still be current. Do not require GPS and Hdg to arrive together:
   -- unchanged headings can be transmitted much less frequently than GPS.
@@ -254,28 +224,29 @@ local function sample(w)
   -- The observed change of a current ARM value is itself evidence of a
   -- new arming packet, even if its shorter freshness flag has expired.
   -- Only capture on an observed disarmed -> armed edge; never late in flight.
-  if d.boxStatus~=nil then
-    w.boxPresent=true
-    if not bit(d.boxStatus,4) then w.boxHome=nil;w.homeAttempt=nil end
-    w.home=w.boxHome
-  end
+  readBridge(w,d)
+  if d.boxStatus~=nil then w.boxPresent=true end
   if not w.boxPresent and d.boxStatus==nil and not w.home and d.armed and w.lastArm==false and d.gpsReady and d.headingReady then
     w.home={lat=d.lat,lon=d.lon,heading=d.heading,coslat=cos(d.lat*rad)}
   end
+  local arming=d.armed==true and w.lastArm~=true
+  -- Display-only grace period for the initial armed synchronization.
+  if d.armed==true and w.lastArm==false then w.syncDisplayArmedAt=now
+  elseif d.armed~=true then w.syncDisplayArmedAt=nil end
   -- Never infer an arming edge across an unknown interval.
   w.lastArm=d.armed
   d.mode,d.inside=nil,nil
   if packed then
     d.mode=gpst%8
     if d.mode>0 then d.inside=bit(gpst,3) end
-  elseif gpst and gpst==floor(gpst) and abs(gpst)<=4 then
+  elseif gpst and gpst==floor(gpst) and abs(gpst)<=5 then
     d.mode=abs(gpst)
     if d.mode>0 then d.inside=gpst>0 end
   end
   -- Don't let an old active GPST sample contradict a confirmed disarm.
   if d.armed==false and d.mode~=nil then d.mode,d.inside=0,nil end
   monitorBoxAudio(w,d)
-  if d.boxStatus and d.boxStatus%4==3 then w.audioMode,w.audioInside,w.pendingVoice=nil,nil,nil else monitorAudio(w,d.mode,d.inside,now) end
+  if d.boxStatus and d.boxStatus%4==3 then w.audioMode,w.audioInside,w.pendingVoice=nil,nil,nil else monitorAudio(w,d.mode,d.inside,now,d.armed,arming) end
   d.boxDims=w.boxDims
   d.boxSynced=d.boxStatus~=nil and not bit(d.boxStatus,2) and w.boxDims~=nil and w.boxHome~=nil
   local home=w.home
@@ -391,9 +362,9 @@ local function heli(w,x,y,ang,size,l,t,r,b)
   seg(5,16,5,32,col.white)     -- tail rotor edge-on in the top view
 end
 local function compass(w,d)
-  local x,y=104,257
-  text(w,x,102,"HEADING",col.muted,180,19,"center")
-  text(w,x,119,deg(d.heading),col.white,180,35,"center")
+  local x,y=696,273
+  text(w,x,118,"HEADING",col.muted,180,19,"center")
+  text(w,x,135,deg(d.heading),col.white,180,35,"center")
   circle(w,x,y,85,col.edge);circle(w,x,y,65,col.grid)
   local h=d.heading or 0
   local ss,cc=sin(-h*rad),cos(-h*rad)
@@ -417,10 +388,10 @@ local function compass(w,d)
     local sx,sy=p(0,-31)
     line(w,sx,sy,ex,ey,col.green)
   end
-  tri(w,x,163,x-6,172,x+6,172,col.blue)
+  tri(w,x,179,x-6,188,x+6,188,col.blue)
   heli(w,x,y,0,1.44)
-  text(w,x,345,"DISTANCE HOME",col.muted,185,19,"center")
-  text(w,x,364,fmt(d.dist,"%.1f m"),col.green,185,34,"center")
+  text(w,x,361,"DISTANCE HOME",col.muted,185,19,"center")
+  text(w,x,380,fmt(d.dist,"%.1f m"),col.green,185,34,"center")
 end
 local function boxColor(d)
   if not d.boxSynced or bit(d.boxStatus,3) then return col.muted end
@@ -428,7 +399,7 @@ local function boxColor(d)
   return state==1 and col.amber or state==2 and col.green or state==3 and col.red or col.muted
 end
 local function map(w,d)
-  local l,top,ww,hh=210,149.25,396,247.5
+  local l,top,ww,hh=192,149.25,396,247.5
   local hx,hy=l+ww/2,top+hh*.8
   -- Eight square columns, five square rows. Zoom out as the GPS/rotor
   -- hub reaches half a division from any edge, with 20% zoom-in hysteresis.
@@ -491,13 +462,16 @@ local function map(w,d)
   tri(w,tx,ty,bx+4*rx,by+4*ry,bx-4*rx,by-4*ry,col.white)
   text(w,nx+27*fx,ny+27*fy-8,"N",col.white,25,15,"center")
   else
-    local msg
-    if not d.gpsReady then msg="WAITING FOR GPS"
-    elseif not d.headingReady then msg="WAITING FOR HEADING"
-    elseif d.armed==true then msg="HOME NOT SET"
-    elseif d.armed==false then msg="WAITING TO ARM"
-    else msg="WAITING FOR ARM" end
-    text(w,hx,top+100,msg,col.amber,370,35,"center")
+    if d.lat then
+      -- Without a takeoff reference, show the live GPS position at map center.
+      -- Relative motion/boundaries become available once home is captured.
+      if d.heading then heli(w,hx,hy,d.heading,1,l+1,top+1,l+ww-1,top+hh-1)
+      else circle(w,hx,hy,7,col.blue) end
+      if d.armed==true then text(w,hx,top+100,"HOME NOT SET",col.amber,370,35,"center") end
+    elseif d.armed==true then
+      local msg=not d.gpsReady and "WAITING FOR GPS" or "GPS POSITION UNAVAILABLE"
+      text(w,hx,top+100,msg,col.amber,370,35,"center")
+    end
   end
   local sx,sy=l+14,top+hh-14
   line(w,sx,sy,sx+step*scale,sy,col.muted)
@@ -508,27 +482,26 @@ local function map(w,d)
   text(w,l+ww,409,"TAKEOFF REF "..deg(d.takeoff),col.muted,180,18,"right")
 end
 local function metrics(w,d)
-  line(w,619,122,619,405,col.grid)
-  text(w,634,126,"ALTITUDE",col.muted,150,19)
-  text(w,634,148,fmt(d.alt,"%.1f m"),col.white,150,35)
+  text(w,22,121,"ALTITUDE",col.muted,150,19)
+  text(w,22,143,fmt(d.alt,"%.1f m"),col.white,150,35)
   if d.boxDims and d.boxStatus~=nil and not bit(d.boxStatus,2) then
     local b=d.boxDims
-    rect(w,634,183,140,8,col.grid);rect(w,775,184,5,6,col.edge)
-    if d.boxAltitude and d.boxAltitude>0 then rect(w,637,185,math.max(1,134*clamp(d.boxAltitude/b.ceiling,0,1)),4,boxColor(d)) end
-    local floorX=637+134*clamp(b.floor/b.ceiling,0,1)
-    line(w,floorX,182,floorX,191,col.white)
+    rect(w,22,185,140,8,col.grid);rect(w,163,186,5,6,col.edge)
+    if d.boxAltitude and d.boxAltitude>0 then rect(w,25,187,math.max(1,134*clamp(d.boxAltitude/b.ceiling,0,1)),4,boxColor(d)) end
+    local floorX=25+134*clamp(b.floor/b.ceiling,0,1)
+    line(w,floorX,184,floorX,193,col.white)
   end
-  line(w,634,193,781,193,col.grid)
-  text(w,634,200,"GROUND SPEED",col.muted,150,19)
-  text(w,634,222,fmt(d.speed,"%.1f m/s"),col.white,150,35)
-  line(w,634,266,781,266,col.grid)
-  text(w,634,274,"FUEL",col.muted,150,19)
+  line(w,22,211,169,211,col.grid)
+  text(w,22,222,"GROUND SPEED",col.muted,150,19)
+  text(w,22,244,fmt(d.speed,"%.1f m/s"),col.white,150,35)
+  line(w,22,286,169,286,col.grid)
+  text(w,22,297,"FUEL",col.muted,150,19)
   local bc=d.battery and (d.battery<25 and col.amber or col.green) or col.muted
-  text(w,634,289,d.battery and string.format("%d%%",round(d.battery)) or "--",bc,150,35)
-  rect(w,634,331,140,12,col.grid);rect(w,775,334,5,6,col.edge)
-  if d.battery and d.battery>0 then rect(w,637,334,math.max(1,134*d.battery/100),6,bc) end
-  text(w,634,363,"AVG. CELL",col.muted,150,18)
-  text(w,634,380,fmt(d.cell,"%.2f V"),col.white,150,34)
+  text(w,22,319,d.battery and string.format("%d%%",round(d.battery)) or "--",bc,150,35)
+  rect(w,22,361,140,12,col.grid);rect(w,163,364,5,6,col.edge)
+  if d.battery and d.battery>0 then rect(w,25,364,math.max(1,134*d.battery/100),6,bc) end
+  text(w,22,392,"AVG. CELL",col.muted,150,18)
+  text(w,22,411,fmt(d.cell,"%.2f V"),col.white,150,34)
 end
 local function dashboard(w,d)
   text(w,18,7,"ROTORFLIGHT GPS",col.white,290,29)
@@ -539,15 +512,20 @@ local function dashboard(w,d)
   if d.mode~=nil then
     status=STATES[d.mode]
     if d.mode==0 then
-      if d.armed==false then status="DISARMED" end
+      if d.armed==false then status="DISARMED"
+      elseif d.armed==true then status="ARMED - MANUAL" end
       fill,ink=col.gray,col.white
     elseif d.mode==2 then fill,ink=col.darkAmber,col.amber
-    elseif d.mode==1 or d.mode==4 then fill,ink=col.darkBlue,col.cyan
+    elseif d.mode==1 or d.mode==4 or d.mode==5 then fill,ink=col.darkBlue,col.cyan
     else fill,ink=col.darkGreen,col.green end
   elseif d.armed==true then status,fill,ink="ARMED",col.gray,col.white
   elseif d.armed==false then status,fill,ink="DISARMED",col.gray,col.white end
   if d.armed==nil and d.mode==nil and d.lq==nil and d.lat==nil and d.heading==nil and d.alt==nil then
     status="NO TELEMETRY"
+  elseif d.armed==false then
+    if not d.gpsReady then status="DISARMED - WAITING FOR GPS"
+    elseif not d.headingReady then status="DISARMED - WAITING FOR COMPASS"
+    else status="DISARMED - READY TO ARM" end
   end
   -- Box monitoring does not run the hold controller until violation.
   -- Regular hold still takes precedence (FC publishes Box OFF).
@@ -557,7 +535,15 @@ local function dashboard(w,d)
     elseif boxState==3 then status,fill,ink="BOX VIOLATED",col.red,col.white
     elseif boxState==2 then status,fill,ink="BOX ACTIVE",col.darkGreen,col.green
     elseif boxState==1 then status,fill,ink="BOX ARMED",col.darkAmber,col.amber
-    elseif bit(d.boxStatus,2) and (d.mode==nil or d.mode==0) then status,fill,ink="BOX SYNC REQUIRED",col.darkAmber,col.amber end
+    elseif bit(d.boxStatus,2) and (d.mode==nil or d.mode==0) then
+      local g=w.dbg
+      local t=getTime()
+      local initial=w.syncDisplayArmedAt~=nil and t>=w.syncDisplayArmedAt and t-w.syncDisplayArmedAt<500
+      local progressing=g.bridgePresent and g.bridgeFresh and (g.bridgeCode==1 or
+        (initial and g.bridgeCode==0 and (bit(d.boxStatus,5) or (w.boxHome~=nil and w.boxDims~=nil))))
+      if progressing then status,fill,ink="ARMED - MANUAL",col.gray,col.white
+      else status,fill,ink="BOX SYNC REQUIRED",col.darkAmber,col.amber end
+    end
   end
   rect(w,14,46,772,54,fill)
   text(w,400,45,status,ink,740,47,"center")
@@ -565,10 +551,53 @@ local function dashboard(w,d)
   line(w,14,450,786,450,col.grid)
   text(w,18,459,d.lat and string.format("LAT %.6f   LON %.6f",d.lat,d.lon) or "LAT --   LON --",col.muted,455,20)
   text(w,400,459,"LIVE TELEMETRY",col.green,245,20,"center")
-  text(w,784,459,"v0.6 LIVE",col.muted,135,20,"right")
+  text(w,784,459,"v0.14 LIVE",col.muted,135,20,"right")
+end
+local function diagnostic(w,d)
+  readBridgeDiagnostics(w)
+  local g=w.dbg
+  local function yn(v) if v==nil then return "--" end;return v and "YES" or "NO" end
+  local function val(v) return v==nil and "--" or tostring(v) end
+  local function flag(n) if d.boxStatus==nil then return "--" end;return bit(d.boxStatus,n) and "1" or "0" end
+  local function hex(v) return v~=nil and string.format("0x%X",v) or "--" end
+  local function row(x,y,label,value)
+    text(w,x,y,label,col.muted,185,w.s<0.8 and 19 or 26)
+    text(w,x+185,y,tostring(value),col.white,205,w.s<0.8 and 19 or 26)
+  end
+  text(w,15,9,"GPSLive v0.14 - RF2 BRIDGE DEBUG",col.amber,770,35)
+  text(w,15,48,g.stage or "STARTING",col.cyan,770,35)
+  line(w,15,85,785,85,col.edge)
+  row(15,94,"GPST raw / fresh",val(d.rawGPST).." / "..yn(d.gpstFresh))
+  row(15,122,"ARM raw / fresh",val(d.rawARM).." / "..yn(d.armFresh))
+  row(15,150,"Armed / sats",yn(d.armed).." / "..val(d.sats))
+  row(15,178,"GPS / hdg ready",yn(d.gpsReady).." / "..yn(d.headingReady))
+  row(15,206,"Box status",hex(d.boxStatus))
+  row(15,234,"Dirty / home valid",flag(2).." / "..flag(4))
+  row(15,262,"Armed MSP bit",flag(5))
+  row(15,290,"RF2 bridge / fresh",yn(g.bridgePresent).." / "..yn(g.bridgeFresh))
+  row(15,318,"Mailbox mask / dims",hex(g.bridgeMask).." / "..yn(w.boxDims~=nil))
+  row(15,346,"Home cached",yn(w.boxHome~=nil))
+  row(15,374,"Home lat",fmt(g.homeLat,"%.7f"))
+  row(15,402,"Home lon / hdg",g.homeLon and string.format("%.7f / %.2f",g.homeLon,g.homeHeading or 0) or "--")
+  line(w,400,90,400,432,col.edge)
+  row(415,94,"GET BOX / HOME",g.boxReq.." / "..g.homeReq)
+  row(415,122,"ACK requests",g.ackReq)
+  row(415,150,"TX frames",g.txFrames)
+  row(415,178,"MSP RX frames",g.rxFrames)
+  row(415,206,"Replies complete",g.responses)
+  row(415,234,"Timeouts / errors",g.timeouts.." / "..g.errors)
+  row(415,262,"Bridge state",g.bridgeState)
+  row(415,290,"Bridge epoch",val(g.bridgeEpoch))
+  row(415,318,"RF2 heartbeat",val(g.bridgeHeartbeat))
+  row(415,346,"Shared dims",g.bridgeMask and bit(g.bridgeMask,0) and "VALID" or "--")
+  row(415,374,"Shared home",g.bridgeMask and bit(g.bridgeMask,1) and "VALID" or "--")
+  row(415,402,"RSSI",getRSSI and val(getRSSI()) or "--")
+  line(w,15,437,785,437,col.edge)
+  text(w,15,446,"Bridge diagnostic: "..g.bridgeState,g.bridgeCode==0 and col.green or col.amber,770,26)
 end
 local function refresh(w,event,touch)
   palette()
+  if type(setShmVar)=="function" then setShmVar(13,getTime()+1) end
   local d=sample(w)
   config(w,event)
   -- A small widget is only a launcher; use the widget full-screen menu.
@@ -580,7 +609,11 @@ local function refresh(w,event,touch)
   end
   -- Clear entire current buffer to avoid letterbox remnants on other radios.
   lcd.drawFilledRectangle(0,0,w.width,w.height,col.bg)
-  syncBox(w,d)
-  dashboard(w,d)
+  -- Read the per-widget EdgeTX setting; no source edits or radio restart
+  -- are needed when switching between the map and diagnostics.
+  -- EdgeTX calls update() when the radio setting changes. Re-read the numeric
+  -- BOOL as a safeguard for radios that recreate the options table on refresh.
+  w.debugMode=debugEnabled(w.options)
+  if w.debugMode then diagnostic(w,d) else dashboard(w,d) end
 end
 return {name=NAME,options=options,create=create,update=update,background=background,refresh=refresh}

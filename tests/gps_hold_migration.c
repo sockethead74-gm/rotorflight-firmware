@@ -10,6 +10,10 @@ int main(void) {
     gpsHoldV03Vertical_t v={.move_speed_x10=50,.min_move_speed=3,.deadband=30};
     gpsHoldConfig_t c=gpsHoldDefaults();
     assert(gpsHoldConfigValid(&c,13));
+    assert(c.drag_x_pct==14 && c.drag_y_pct==43 && c.drag_z_pct==21);
+    c.drag_x_pct=101;assert(!gpsHoldConfigValid(&c,13));c.drag_x_pct=14;
+    gpsHoldConfig_t migrated=gpsHoldDefaults();c.radial_ki_x100=60;memcpy(&migrated,&c,128);
+    assert(migrated.radial_ki_x100==60 && migrated.drag_x_pct==14 && migrated.drag_y_pct==43 && migrated.drag_z_pct==21);c.radial_ki_x100=20;
     assert(c.radial_ki_x100==20 && c.braking_jerk_x10==500 && c.axial_kp_x100==400 && c.integral_accel_max_x10==30);
     assert(c.axial_kd_x100==150);
     assert(c.override_pct==5 && c.waypoint_aux_channel==0);

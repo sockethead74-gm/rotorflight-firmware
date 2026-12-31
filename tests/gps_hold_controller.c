@@ -50,7 +50,32 @@ static void waypointTests(void) {
     assert(!s.waypointActive && fabsf(s.refPosition[0]+1)<.001f && fabsf(s.refPosition[1]-3)<.001f && fabsf(s.refPosition[2]-2)<.001f);
     i.cyclic[0]=0;i.pitch=5;step(&s,&c,&i);assert(!s.waypointActive && s.mode==H3C_HOLD);
 }
+static void dragTests(void) {
+    h3cConfig_t on=config(),off=config();
+    on.dragPct[0]=14;on.dragPct[1]=43;on.dragPct[2]=21;
+    for(int direction=-1;direction<=1;direction+=2) {
+        for(unsigned axis=0;axis<3;axis++) {
+            h3cInput_t i=upright();
+            i.v[axis]=(float)direction*20.0f;
+            h3cState_t a,b;h3cReset(&a);h3cReset(&b);
+            step(&a,&on,&i);step(&b,&off,&i);
+            for(unsigned j=0;j<3;j++) {
+                assert(fabsf(a.accel[j]-b.accel[j])<.001f);
+                const float expected=j==axis?(float)direction*9.80665f*on.dragPct[axis]*.01f:0;
+                assert(fabsf(a.thrust[j]-b.thrust[j]-expected)<.001f);
+            }
+        }
+    }
+    // 90-degree yaw: earth X velocity is body Y, not body X.
+    h3cInput_t i=upright();i.r[0][0]=0;i.r[0][1]=1;i.r[1][0]=1;i.r[1][1]=0;i.v[0]=20;
+    h3cState_t a,b;h3cReset(&a);h3cReset(&b);step(&a,&on,&i);step(&b,&off,&i);
+    assert(fabsf(a.thrust[0]-b.thrust[0]-9.80665f*.43f)<.001f);
+    // A telemetry-only mode covers traversal and braking.
+    a.mode=H3C_BRAKE;a.waypointActive=true;a.waypointBraking=true;assert(h3cTelemetryMode(&a)==5);
+    a.waypointActive=false;a.mode=H3C_HOLD;assert(h3cTelemetryMode(&a)==3);
+}
 int main(void) {
+    dragTests();
     waypointTests();
     h3cConfig_t c=config();h3cInput_t i=upright();h3cState_t s;
     h3cReset(&s);
