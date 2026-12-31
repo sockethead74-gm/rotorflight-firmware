@@ -1108,6 +1108,16 @@ const clivalue_t valueTable[] = {
     { "gps_hold_airflow_comp_pct", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, airflow_comp_pct) },
     { "gps_hold_rotor_radius_mm", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 65535 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, rotor_radius_mm) },
     { "gps_hold_cyclic_deadband_pct", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 25 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, cyclic_deadband_pct) },
+    { "gps_hold_override_pct", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, override_pct) },
+    { "gps_waypoint_aux_channel", VAR_UINT8 | MASTER_VALUE, .config.minmaxUnsigned = { 0, MAX_AUX_CHANNEL_COUNT }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_aux_channel) },
+    { "gps_waypoint_aux_min_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_aux_min_us) },
+    { "gps_waypoint_aux_max_us", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 900, 2100 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_aux_max_us) },
+    { "gps_waypoint_forward_x10", VAR_INT16 | MASTER_VALUE, .config.minmax = { -5000, 5000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_forward_x10) },
+    { "gps_waypoint_right_x10", VAR_INT16 | MASTER_VALUE, .config.minmax = { -5000, 5000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_right_x10) },
+    { "gps_waypoint_up_x10", VAR_INT16 | MASTER_VALUE, .config.minmax = { -5000, 5000 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_up_x10) },
+    { "gps_waypoint_velocity_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 200 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_velocity_x10) },
+    { "gps_waypoint_position_tolerance_cm", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 10, 500 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_position_tolerance_cm) },
+    { "gps_waypoint_velocity_tolerance_x10", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1, 20 }, PG_GPS_HOLD, offsetof(gpsHoldConfig_t, waypoint_velocity_tolerance_x10) },
 #endif
 
 // PG_GPS_CONFIG
