@@ -15,7 +15,7 @@ local minX = math.ceil(screenW * 0.70 / xScale)
 local maxX = math.ceil(screenW * 0.84 / xScale)
 local y = rf2.radio.yMinLimit - template.tableSpacing.header
 local fields, labels, data, original = {}, {}, {}, {}
-local page = {title="GPS Hold v0.12a", fields=fields, labels=labels, readOnly=true, gpsHold=true}
+local page = {title="GPS Hold v0.13", fields=fields, labels=labels, readOnly=true, gpsHold=true}
 local function heading(t)
     y = y + line
     labels[#labels+1] = {t=t, x=x, y=y}
@@ -94,7 +94,7 @@ function page:read()
     local function fail()
         if token~=generation then return end
         for _,group in ipairs(data) do for _,d in ipairs(group) do d.value=nil end end
-        finish("Need GPS Hold v0.12a / link",false)
+        finish("Need GPS Hold v0.13 / link",false)
     end
     local function nextGroup(gi)
         if token~=generation then return end

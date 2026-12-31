@@ -220,6 +220,48 @@ static void referenceStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i
     }
 
 }
+static bool waypointGoal(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,float goal[3]) {
+    if(!i->waypointAllowed) {s->waypointActive=false;s->waypointBraking=false;return false;}
+    if(i->waypointTrigger && !s->waypointActive && s->established && s->mode==H3C_HOLD &&
+       norm(i->v)<=i->waypointVelocityTolerance && i->waypointSpeed>0 && !c->verticalOnly &&
+       finiteVec(i->waypointOffset) && norm(i->waypointOffset)>1e-5f) {
+        const float co=cosf(i->yaw),sn=sinf(i->yaw);
+        s->waypointTarget[0]=i->p[0]+i->waypointOffset[0]*co-i->waypointOffset[1]*sn;
+        s->waypointTarget[1]=i->p[1]+i->waypointOffset[0]*sn+i->waypointOffset[1]*co;
+        s->waypointTarget[2]=i->p[2]+i->waypointOffset[2];
+        s->waypointActive=true;s->waypointBraking=false;
+    }
+    if(!s->waypointActive)return false;
+    float remaining[3],error[3];
+    for(unsigned j=0;j<3;j++){remaining[j]=s->waypointTarget[j]-s->refPosition[j];error[j]=s->waypointTarget[j]-i->p[j];}
+    const float dist=norm(remaining);
+    // Target speed from a conservative stopping envelope: allow the entire
+    // deceleration ramp, then constant deceleration. Existing referenceStep
+    // still enforces independent XY/Z acceleration and jerk bounds.
+    const float a=fminf(h3cSlewLimit(c,true,false),h3cSlewLimit(c,true,true));
+    const float jerk=fminf(h3cSlewJerk(c,true,false),h3cSlewJerk(c,true,true));
+    const float ramp=a/jerk;
+    const float stopSpeed=fmaxf(0.0f,sqrtf(a*a*ramp*ramp+2*a*dist)-a*ramp);
+    // Finish stopped at the exact waypoint, within a small reference error.
+    // Measured position/velocity must also satisfy the requested arrival criteria.
+    if(dist<=.01f && norm(s->vref)<=.02f && norm(s->targetAccel)<=.03f) {
+        s->waypointBraking=true;
+    }
+    if(s->waypointBraking) {
+        if(norm(s->vref)<=1e-6f && norm(s->targetAccel)<=1e-6f) {
+            memcpy(s->refPosition,s->waypointTarget,sizeof(s->refPosition));
+            if(norm(error)<=i->waypointPositionTolerance && norm(i->v)<=i->waypointVelocityTolerance) {
+                s->waypointActive=false;s->waypointBraking=false;
+            }
+        }
+        return true;
+    }
+    if(dist>1e-6f) {
+        const float speed=fminf(i->waypointSpeed,stopSpeed);
+        for(unsigned j=0;j<3;j++)goal[j]=remaining[j]*speed/dist;
+    }
+    return true;
+}
 bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     if(!i->request||!configOK(c)||!inputOK(i)) { h3cReset(s); return false; }
     const float dt=i->dt;
@@ -260,11 +302,12 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     }
     float goal[3]={0};
     const bool aligning=s->mode==H3C_ALIGN;
-    const bool commanded=!aligning && norm(pilotV)>1e-5f;
+    const bool waypoint=waypointGoal(s,c,i,goal);
+    const bool commanded=!aligning && (waypoint ? norm(goal)>1e-5f : norm(pilotV)>1e-5f);
     if(commanded) {
         s->initialSlew=true;
         s->mode=H3C_SLEW;
-        memcpy(goal,pilotV,sizeof(goal));
+        if(!waypoint) memcpy(goal,pilotV,sizeof(goal));
     } else if(!aligning && (norm(s->vref)>1e-6f || norm(s->targetAccel)>1e-6f || !s->established)) s->mode=H3C_BRAKE;
     else if(!aligning) s->mode=H3C_HOLD;
     if(c->verticalOnly) goal[0]=goal[1]=0;
@@ -272,7 +315,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     // ALIGN cannot reliably track position; begin brake from the current
     // measured position while retaining the continuous velocity trajectory.
     if(aligning) memcpy(s->refPosition,i->p,sizeof(s->refPosition));
-    if(commanded) adaptReference(s,c,i,pilotV);
+    if(commanded && !waypoint) adaptReference(s,c,i,pilotV);
     memcpy(s->target,s->refPosition,sizeof(s->target));
     float ep[3],ev[3],pTerm[3],dTerm[3],iRate[3],candidateI[3],raw[3];
     for(unsigned j=0;j<3;j++) {
@@ -412,6 +455,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
 static h3cState_t controller;
 static gpsHoldConfig_t applied;
 static bool configured, ready, haveTick;
+static bool overrideLatched, waypointWasOff;
 static uint32_t lastTick, outputStamp;
 static int16_t gpsHoldTelemetryState;
 static boxMode_t box;
@@ -468,6 +512,17 @@ static holdAuxState_e switchState(void) {
         CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,
         rxIsReceivingSignal()&&rxAreFlightChannelsValid());
 }
+static bool emergencyOverride(void) {
+    const float sticks[4]={getRcDeflection(FD_ROLL),getRcDeflection(FD_PITCH),
+                           getRcDeflection(FD_YAW),getRcDeflection(FD_COLL)};
+    return gpsHoldOverrideTriggered(&applied,sticks);
+}
+static holdAuxState_e waypointSwitch(void) {
+    if(!applied.waypoint_aux_channel)return HOLD_AUX_INVALID;
+    return holdAuxState(applied.waypoint_aux_channel,applied.waypoint_aux_min_us,applied.waypoint_aux_max_us,
+        CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,
+        rxIsReceivingSignal()&&rxAreFlightChannelsValid());
+}
 static bool noConflict(void) {
     return !failsafeIsActive() && getRescueState()==RESCUE_STATE_OFF &&
         !FLIGHT_MODE(FAILSAFE_MODE|RESCUE_MODE|GPS_RESCUE_MODE) &&
@@ -489,7 +544,7 @@ static void invalidate(void) {
         // Internal output/timing failure during automatic recovery: no silent reacquisition.
         box.cycleRequired=true;box.state=BOX_OFF;box.unavailable=true;box.recoveryRequested=false;
     }
-    h3cReset(&controller); boxOwner=false; ready=false; haveTick=false; gpsHoldTelemetryState=0;
+    h3cReset(&controller); boxOwner=false; ready=false; haveTick=false; waypointWasOff=false; gpsHoldTelemetryState=0;
 }
 void gpsHoldControllerUpdate(timeUs_t now) {
     if(!ARMING_FLAG(ARMED)) {
@@ -516,6 +571,9 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     if(applied.braking_jerk_x10<10U) {invalidate();return;}
     if(ARMING_FLAG(ARMED) && memcmp(&applied,gpsHoldConfig(),sizeof(applied))) {invalidate();return;}
     const holdAuxState_e sw=hs;
+    if(sw==HOLD_AUX_OFF) overrideLatched=false;
+    if(sw==HOLD_AUX_ON && emergencyOverride()) overrideLatched=true;
+    if(sw==HOLD_AUX_ON && overrideLatched) {invalidate();return;}
     const bool boxRequested=box.recoveryRequested&&hs!=HOLD_AUX_ON;
     if(boxOwner!=boxRequested) {h3cReset(&controller);haveTick=false;boxOwner=boxRequested;}
     const bool eligible=noConflict() && estimateOK(now) && (!gpsHoldFlightAuthority() || powered(now));
@@ -576,6 +634,19 @@ void gpsHoldControllerUpdate(timeUs_t now) {
         i.r[0][j]=co*n-sn*east;i.r[1][j]=sn*n+co*east;i.r[2][j]=rMat[2][j];
     }
     i.yaw=atan2f(i.r[1][0],i.r[0][0]);
+    const holdAuxState_e ws=waypointSwitch();
+    i.waypointAllowed=!boxRequested && bs!=HOLD_AUX_ON && sw==HOLD_AUX_ON &&
+        !c.verticalOnly && gpsHoldFlightAuthority() && powered(now);
+    // A fresh OFF/ON transition must be observed after normal HOLD is established.
+    i.waypointTrigger=i.waypointAllowed && waypointWasOff && ws==HOLD_AUX_ON;
+    if(!i.waypointAllowed || ws==HOLD_AUX_INVALID || ws==HOLD_AUX_ON)waypointWasOff=false;
+    else if(ws==HOLD_AUX_OFF && controller.mode==H3C_HOLD && controller.established)waypointWasOff=true;
+    i.waypointOffset[0]=applied.waypoint_forward_x10*.1f;
+    i.waypointOffset[1]=applied.waypoint_right_x10*.1f;
+    i.waypointOffset[2]=applied.waypoint_up_x10*.1f;
+    i.waypointSpeed=applied.waypoint_velocity_x10*.1f;
+    i.waypointPositionTolerance=applied.waypoint_position_tolerance_cm*.01f;
+    i.waypointVelocityTolerance=applied.waypoint_velocity_tolerance_x10*.1f;
     if(c.verticalOnly && (c.uprightOnly?rMat[2][2]:fabsf(rMat[2][2])) < cosf(c.alignFull*H3C_RAD)) {invalidate();return;}
     if(!h3cStep(&controller,&c,&i)) {invalidate();return;}
     outputStamp=(uint32_t)now;
@@ -587,7 +658,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
 static bool requestStillValid(timeUs_t now) {
     if(boxOwner)return boxSwitch()==HOLD_AUX_ON && switchState()!=HOLD_AUX_ON &&
         box.recoveryRequested && fullEstimate(now);
-    return switchState()==HOLD_AUX_ON;
+    return switchState()==HOLD_AUX_ON && !overrideLatched && !emergencyOverride();
 }
 int16_t gpsHoldTelemetryValue(timeUs_t now) {
     // Match output authority checks without calling outputAvailable(), which can invalidate the controller.
@@ -599,6 +670,9 @@ int16_t gpsHoldTelemetryValue(timeUs_t now) {
 }
 static bool outputAvailable(timeUs_t now) {
     if(!gpsHoldFlightAuthority()||!configured||!controller.valid) return false;
+    if(!boxOwner && switchState()==HOLD_AUX_ON && emergencyOverride()) {
+        overrideLatched=true;invalidate();return false;
+    }
     if(!requestStillValid(now))return false;
     if((uint32_t)now-outputStamp>30000U ||
        !powered(now) || !noConflict() || !estimateOK(now) ||

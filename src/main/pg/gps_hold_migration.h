@@ -399,11 +399,11 @@ typedef struct {
 
 static inline bool gpsHoldMigrateV4(gpsHoldConfig_t *result,const void *native,size_t nativeSize,unsigned maxAux) {
     if(nativeSize!=sizeof(gpsHoldV4Config_t)) return false;
-    _Static_assert(sizeof(gpsHoldV4Config_t)==sizeof(gpsHoldConfig_t),"V4 layout");
+    _Static_assert(sizeof(gpsHoldV4Config_t)==offsetof(gpsHoldConfig_t,override_pct),"V4 layout");
     _Static_assert(offsetof(gpsHoldV4Config_t,braking_accel_max_x10)==offsetof(gpsHoldConfig_t,braking_accel_max_x10),"V4 motion layout");
     _Static_assert(offsetof(gpsHoldV4Config_t,d_filter_ms)==offsetof(gpsHoldConfig_t,integral_accel_max_x10),"V4 I layout");
-    gpsHoldConfig_t c,defaults=gpsHoldDefaults();
-    memcpy(&c,native,sizeof(c));
+    gpsHoldConfig_t defaults=gpsHoldDefaults(),c=defaults;
+    memcpy(&c,native,sizeof(gpsHoldV4Config_t));
     c.slew_tracking_tolerance_pct=defaults.slew_tracking_tolerance_pct;
     c.radial_kp_x100=defaults.radial_kp_x100;
     c.radial_ki_x100=defaults.radial_ki_x100;
@@ -415,3 +415,4 @@ static inline bool gpsHoldMigrateV4(gpsHoldConfig_t *result,const void *native,s
     if (!gpsHoldConfigValid(&c,maxAux)) return false;
     *result=c; return true;
 }
+

@@ -12,6 +12,16 @@ int main(void) {
     assert(gpsHoldConfigValid(&c,13));
     assert(c.radial_ki_x100==20 && c.braking_jerk_x10==500 && c.axial_kp_x100==400 && c.integral_accel_max_x10==30);
     assert(c.axial_kd_x100==150);
+    assert(c.override_pct==5 && c.waypoint_aux_channel==0);
+    float sticks[4]={0};
+    for(unsigned axis=0;axis<4;axis++){
+        sticks[axis]=.94f;assert(!gpsHoldOverrideTriggered(&c,sticks));
+        sticks[axis]=.96f;assert(gpsHoldOverrideTriggered(&c,sticks));
+        sticks[axis]=-.96f;assert(gpsHoldOverrideTriggered(&c,sticks));
+        sticks[axis]=0;
+    }
+    c.override_pct=0;sticks[0]=1;assert(!gpsHoldOverrideTriggered(&c,sticks));c.override_pct=5;
+
     // AUX assignment alone governs the GPS pre-arm requirement.
     for(unsigned active=0;active<=1;active++) for(unsigned vertical=0;vertical<=1;vertical++) {
         c.active=active;c.vertical_only=vertical;

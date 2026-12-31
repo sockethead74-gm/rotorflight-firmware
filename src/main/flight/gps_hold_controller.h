@@ -16,6 +16,8 @@ typedef struct {
     bool request,valid;
     float appliedPitch,rpm;
     bool captureSampleValid;
+    bool waypointTrigger, waypointAllowed;
+    float waypointOffset[3], waypointSpeed, waypointPositionTolerance, waypointVelocityTolerance;
 } h3cInput_t;
 enum {
     H3C_LIMIT_TARGET=1U<<0, H3C_LIMIT_COLLECTIVE=1U<<1,
@@ -35,6 +37,8 @@ typedef struct {
     float refPosition[3],axisTarget[3],feedforward[3],tiltLimit,airflowPitch,rpmReference,rpmScale,currentRpm;
     uint32_t limitFlags;
     bool initialSlew;
+    bool waypointActive, waypointBraking;
+    float waypointTarget[3];
     bool neutralCaptured;
     bool established, neutralReady, saturated, valid;
 } h3cState_t;

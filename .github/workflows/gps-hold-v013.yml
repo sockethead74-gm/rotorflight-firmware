@@ -1,0 +1,78 @@
+name: GPS Hold v0.13 Nexus-X and Nexus-XR
+on:
+  push:
+    branches: [gps-hold-v0.13]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nexus-x:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Box Mode host tests
+        run: gcc -std=c11 -Wall -Wextra -Werror -Isrc/main tests/box_mode.c src/main/flight/box_mode.c -lm -o /tmp/test-box && /tmp/test-box
+      - name: Packed GPST tests
+        run: gcc -std=c11 -Wall -Wextra -Werror -Isrc/main tests/gpst_pack.c -o /tmp/test-gpst && /tmp/test-gpst
+      - name: GPS Hold host and migration tests
+        run: bash tools/gps-hold/run-tests.sh
+      - name: Stock GPS, arming and DShot regression tests
+        run: bash tools/poshold-v04/run-host-tests.sh .
+      - name: Lua syntax and MSP schema tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lua5.4
+          lua5.4 tools/gps-hold-lua/test_gps_hold.lua
+          lua5.4 tools/gpslive/test_gpslive.lua tools/gpslive/main.lua no-gsub
+          find tools/gps-hold-lua/SCRIPTS -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+      - name: Install ARM tools
+        run: make arm_sdk_install
+      - name: Compile STM32F7X2 firmware
+        run: make STM32F7X2 OPTIONS="USE_NEXUS_LEAN USE_GPS_HOLD" FC_VER_SUFFIX="gps-hold.13" FLASH_CONFIG_ERASE=no
+      - name: Embed and validate both Nexus targets
+        run: |
+          python3 -m pip install intelhex==2.3.0
+          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-gps-hold.13 NEXUS_X
+          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-gps-hold.13 NEXUS_XR
+      - name: Assemble complete installation package
+        run: |
+          mkdir -p package/Firmware package/SDCard/SCRIPTS package/SDCard/WIDGETS/GPSLive
+          cp obj/rotorflight_4.6.0-gps-hold.13_NEXUS_X.hex obj/rotorflight_4.6.0-gps-hold.13_NEXUS_XR.hex package/Firmware/
+          cp -R tools/gps-hold-lua/SCRIPTS/RF2 package/SDCard/SCRIPTS/
+          cp tools/gpslive/main.lua package/SDCard/WIDGETS/GPSLive/main.lua
+          cat > package/INSTALL.txt <<'EOF'
+          GPS HOLD / GPS BOX / GPS WAYPOINT v0.13 - NEXUS-X AND NEXUS-XR
+
+          1. Flash only the HEX matching your flight controller (Nexus-X or Nexus-XR). Back up the known-good CLI diff first.
+          2. Copy the contents of SDCard to the EdgeTX SD-card root, merging folders.
+          3. Remove cached .luac files for the included RF2 scripts and restart the radio.
+          4. Keep your existing SCRIPTS/RF2/rf2tlm.lua (the working v0.7a-compatible
+             telemetry decoder) unchanged. This package does not replace it.
+          5. Keep your existing WIDGETS/GPSLive/voice folder; this package replaces
+             only WIDGETS/GPSLive/main.lua.
+          6. GPS Hold, GPS Box and GPS Waypoint are separate configurator menus. Save settings
+             while disarmed.
+
+          TESTING:
+          - First test with motor power physically disconnected and blades removed.
+          - Confirm native Rotorflight telemetry remains live.
+          - Confirm home and box dimensions synchronize and the GPST dirty flag clears.
+          - Confirm no MSP transfers occur after the safe home-read window closes.
+          - Verify emergency override on all four axes, including a stick already in the override zone when GPS Hold is selected. Confirm no re-engagement until GPS Hold AUX is cycled OFF/ON.
+          - Verify waypoint AUX defaults to disabled, one-shot navigation requires established GPS Hold and a fresh waypoint AUX OFF/ON transition, and a zero displacement is rejected.
+          - Check that ordinary cyclic/collective input is ignored during navigation, yaw remains manual, the GPS Hold switch releases authority and full-stick override is immediate.
+          - Do not rely on Box Mode or waypoint navigation until staged bench and controlled flight tests pass.
+
+          This is a development build. Physical radio and flight validation are outstanding.
+          EOF
+          cd package && zip -qr Rotorflight_GPS_Hold_v0.13_Install.zip Firmware SDCard INSTALL.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rotorflight-gps-hold-v0.13-complete
+          path: |
+            obj/rotorflight_4.6.0-gps-hold.13_NEXUS_X.hex
+            obj/rotorflight_4.6.0-gps-hold.13_NEXUS_XR.hex
+            package/Rotorflight_GPS_Hold_v0.13_Install.zip
+          if-no-files-found: error
+
+

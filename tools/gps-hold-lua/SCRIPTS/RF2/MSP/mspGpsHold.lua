@@ -1,4 +1,4 @@
--- GPL-3.0-or-later. GPS Hold v0.12a atomic configuration; raw CLI integers.
+-- GPL-3.0-or-later. GPS Hold v0.13 atomic configuration; raw CLI integers.
 local native={cmd=0x4F0A,fields={
     {key="gps_hold_active",kind="U8",min=0,max=1,default=0,title="Flight authority (0/1)",scale=1,unit="",section="Mode & Activation"},
     {key="gps_hold_upright_only",kind="U8",min=0,max=1,default=1,title="Upright only (0/1)",scale=1,unit="",section="Mode & Activation"},
@@ -64,10 +64,20 @@ local native={cmd=0x4F0A,fields={
     {key="gps_box_rear",kind="U16",min=0,max=500,default=5,title="Rear",scale=1,unit=" m",section="Box Mode"},
     {key="gps_box_floor",kind="S16",min=-100,max=499,default=-5,title="Floor",scale=1,unit=" m",section="Box Mode"},
     {key="gps_box_ceiling",kind="S16",min=1,max=500,default=5,title="Ceiling",scale=1,unit=" m",section="Box Mode"},
+    {key="gps_hold_override_pct",kind="U8",min=0,max=100,default=5,title="Stick override",scale=1,unit="%",section="Mode & Activation"},
+    {key="gps_waypoint_aux_channel",kind="U8",min=0,max=13,default=0,title="AUX channel",scale=1,unit="",section="Waypoint"},
+    {key="gps_waypoint_aux_min_us",kind="U16",min=900,max=2100,default=1700,title="AUX min",scale=1,unit="us",section="Waypoint"},
+    {key="gps_waypoint_aux_max_us",kind="U16",min=900,max=2100,default=2100,title="AUX max",scale=1,unit="us",section="Waypoint"},
+    {key="gps_waypoint_forward_x10",kind="S16",min=-5000,max=5000,default=0,title="Forward",scale=10,unit="m",section="Waypoint"},
+    {key="gps_waypoint_right_x10",kind="S16",min=-5000,max=5000,default=0,title="Right",scale=10,unit="m",section="Waypoint"},
+    {key="gps_waypoint_up_x10",kind="S16",min=-5000,max=5000,default=0,title="Up",scale=10,unit="m",section="Waypoint"},
+    {key="gps_waypoint_velocity_x10",kind="U16",min=1,max=200,default=10,title="Desired velocity",scale=10,unit="m/s",section="Waypoint"},
+    {key="gps_waypoint_position_tolerance_cm",kind="U16",min=10,max=500,default=50,title="Position tolerance",scale=100,unit="m",section="Waypoint"},
+    {key="gps_waypoint_velocity_tolerance_x10",kind="U16",min=1,max=20,default=3,title="Velocity tolerance",scale=10,unit="m/s",section="Waypoint"},
 }}
 local groups={native}
 local function encode(g,values)
-    local bytes={71,72,12}
+    local bytes={71,72,13}
     local v={}
     for i,f in ipairs(g.fields) do
         local x=values[i]
@@ -83,6 +93,7 @@ local function encode(g,values)
     end
     if v.gps_box_aux_min_us>=v.gps_box_aux_max_us or v.gps_box_floor>=v.gps_box_ceiling or v.gps_box_left+v.gps_box_right==0 or v.gps_box_forward+v.gps_box_rear==0
        or v.gps_hold_aux_min_us>=v.gps_hold_aux_max_us
+       or v.gps_waypoint_aux_min_us>=v.gps_waypoint_aux_max_us
        or v.gps_hold_align_collective_full_deg>=v.gps_hold_align_collective_start_deg
        or v.gps_hold_braking_accel_min_x10>v.gps_hold_braking_accel_max_x10
        or v.gps_hold_tilt_low_speed_x10>=v.gps_hold_tilt_high_speed_x10
@@ -90,7 +101,7 @@ local function encode(g,values)
     return bytes
 end
 local function decode(g,bytes)
-    if type(bytes)~="table" or #bytes~=130 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=12 then return nil end
+    if type(bytes)~="table" or #bytes~=148 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=13 then return nil end
     local v,p={},4
     for i,f in ipairs(g.fields) do
         local x=bytes[p];p=p+1
@@ -128,7 +139,7 @@ local function disarmed(ok,fail)
 end
 local function commit(values,ok,fail)
     local payload=encode(native,values[1])
-    if not payload or #payload~=130 then fail();return end
+    if not payload or #payload~=148 then fail();return end
     request(0x4F0B,payload,{},function()
         if rf2.runningInSimulator then simulated=values[1] end
         ok()

@@ -28,7 +28,30 @@ static void step(h3cState_t *s,h3cConfig_t *c,h3cInput_t *i) {
     }
     assert(s->pitch>=c->pitchMin && s->pitch<=c->pitchMax);
 }
+static void waypointTests(void) {
+    h3cConfig_t c=config(); h3cInput_t i=upright(); h3cState_t s;
+    h3cReset(&s);
+    i.waypointAllowed=true;i.waypointSpeed=1;i.waypointPositionTolerance=.5f;i.waypointVelocityTolerance=.3f;
+    for(unsigned k=0;k<300;k++)step(&s,&c,&i);
+    assert(s.mode==H3C_HOLD);
+    i.yaw=1.57079632679f;i.waypointOffset[0]=3;i.waypointOffset[1]=1;i.waypointOffset[2]=2;
+    i.waypointTrigger=true;step(&s,&c,&i);i.waypointTrigger=false;
+    assert(s.waypointActive && fabsf(s.waypointTarget[0]+1)<.001f && fabsf(s.waypointTarget[1]-3)<.001f && fabsf(s.waypointTarget[2]-2)<.001f);
+    i.yaw=0;i.cyclic[0]=.8f;i.pitch=10;
+    unsigned k;
+    for(k=0;k<15000 && s.waypointActive;k++){
+        // Perfect trajectory following; checks heading latch, reference bounds,
+        // endpoint settling and arrival state, not actual plant flight performance.
+        for(unsigned j=0;j<3;j++){i.p[j]=s.refPosition[j];i.v[j]=s.vref[j];}
+        step(&s,&c,&i);
+        assert(magnitude(s.vref)<=1.05f);
+    }
+    printf("waypoint iterations %u, reference %.3f %.3f %.3f\n",k,(double)s.refPosition[0],(double)s.refPosition[1],(double)s.refPosition[2]);
+    assert(!s.waypointActive && fabsf(s.refPosition[0]+1)<.001f && fabsf(s.refPosition[1]-3)<.001f && fabsf(s.refPosition[2]-2)<.001f);
+    i.cyclic[0]=0;i.pitch=5;step(&s,&c,&i);assert(!s.waypointActive && s.mode==H3C_HOLD);
+}
 int main(void) {
+    waypointTests();
     h3cConfig_t c=config();h3cInput_t i=upright();h3cState_t s;
     h3cReset(&s);
     // Zero speed: limit floor is not an acceleration demand.
