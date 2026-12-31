@@ -60,6 +60,17 @@ typedef struct {
     uint16_t slew_vert_decel_time_x10;
     uint16_t slew_vert_accel_jerk_x10;
     uint16_t slew_vert_decel_jerk_x10;
+    // v0.13 append-only settings; keep PG version 5 to preserve the v0.12 prefix.
+    uint8_t override_pct;
+    uint8_t waypoint_aux_channel;
+    uint16_t waypoint_aux_min_us;
+    uint16_t waypoint_aux_max_us;
+    int16_t waypoint_forward_x10;
+    int16_t waypoint_right_x10;
+    int16_t waypoint_up_x10;
+    uint16_t waypoint_velocity_x10;
+    uint16_t waypoint_position_tolerance_cm;
+    uint16_t waypoint_velocity_tolerance_x10;
 } gpsHoldConfig_t;
 #ifndef GPS_HOLD_CONFIG_HOST_TEST
 PG_DECLARE(gpsHoldConfig_t, gpsHoldConfig);
@@ -68,6 +79,14 @@ PG_DECLARE(gpsHoldConfig_t, gpsHoldConfig);
 // GPS acquisition is a pre-arm requirement only when an AUX is assigned.
 static inline bool gpsHoldArmingBlocked(const gpsHoldConfig_t *c, bool fixHealthy) {
     return c->aux_channel != 0 && !fixHealthy;
+}
+
+static inline bool gpsHoldOverrideTriggered(const gpsHoldConfig_t *c,const float deflection[4]) {
+    if(!c->override_pct) return false;
+    const float threshold=1.0f-(float)c->override_pct*0.01f;
+    for(unsigned axis=0;axis<4;axis++)
+        if((deflection[axis]>=threshold && deflection[axis]>0) || (deflection[axis]<=-threshold && deflection[axis]<0)) return true;
+    return false;
 }
 
 static inline bool gpsHoldConfigValid(const gpsHoldConfig_t *c, unsigned maxAux) {
@@ -140,6 +159,17 @@ static inline bool gpsHoldConfigValid(const gpsHoldConfig_t *c, unsigned maxAux)
         c->tilt_low_deg<=90 && c->tilt_low_speed_x10<=655340U && c->tilt_high_speed_x10>=10U && c->tilt_high_speed_x10<=655350U && c->tilt_low_speed_x10<c->tilt_high_speed_x10 &&
         c->airflow_comp_pct<=100 && c->rotor_radius_mm>0 &&
         c->aux_min_us<c->aux_max_us &&
+        c->override_pct<=100 &&
+        c->waypoint_aux_channel<=maxAux &&
+        c->waypoint_aux_min_us>=900 && c->waypoint_aux_min_us<=2100 &&
+        c->waypoint_aux_max_us>=900 && c->waypoint_aux_max_us<=2100 &&
+        c->waypoint_aux_min_us<c->waypoint_aux_max_us &&
+        c->waypoint_forward_x10>=-5000 && c->waypoint_forward_x10<=5000 &&
+        c->waypoint_right_x10>=-5000 && c->waypoint_right_x10<=5000 &&
+        c->waypoint_up_x10>=-5000 && c->waypoint_up_x10<=5000 &&
+        c->waypoint_velocity_x10>=1 && c->waypoint_velocity_x10<=200 &&
+        c->waypoint_position_tolerance_cm>=10 && c->waypoint_position_tolerance_cm<=500 &&
+        c->waypoint_velocity_tolerance_x10>=1 && c->waypoint_velocity_tolerance_x10<=20 &&
         c->braking_accel_min_x10<=c->braking_accel_max_x10 &&
         c->align_collective_full_deg<c->align_collective_start_deg &&
         (!c->max_vert_slew_velocity_x10 || c->min_vert_slew_velocity_x_10<=c->max_vert_slew_velocity_x10);
@@ -199,7 +229,16 @@ static inline gpsHoldConfig_t gpsHoldDefaults(void) {
         .slew_vert_decel_time_x10=5,
         .slew_vert_accel_jerk_x10=50,
         .slew_vert_decel_jerk_x10=100,
-
+        .override_pct=5,
+        .waypoint_aux_channel=0,
+        .waypoint_aux_min_us=1700,
+        .waypoint_aux_max_us=2100,
+        .waypoint_forward_x10=0,
+        .waypoint_right_x10=0,
+        .waypoint_up_x10=0,
+        .waypoint_velocity_x10=10,
+        .waypoint_position_tolerance_cm=50,
+        .waypoint_velocity_tolerance_x10=3,
     };
 }
 
