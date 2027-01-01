@@ -1,22 +1,22 @@
--- GPL-3.0-or-later. v0.16 two directional stop-and-wait mailboxes.
+-- GPL-3.0-or-later. v0.16a two directional stop-and-wait mailboxes.
 -- Each own half: header + seven signed int32 payload words.
 -- Header: type[0:3], seq[4:11], ack[12:19], epoch[20:24],
 -- peer epoch[25:29], marker[30]. Type 0 = no committed payload.
 -- ACK fields can change while a payload is outstanding; peer never writes
 -- our half. A session restart discards the previous session's outstanding data.
-local floor=math.floor
 local MARK=1073741824
 local M={STATUS=1,DIMS=2,HOME=3,WAYPOINT=4,HEARTBEAT=5,CONSUMED=6}
 local function decode(h)
-  if type(h)~="number" or h<MARK or h>=2147483648 or h~=floor(h) then return nil end
-  return h%16,floor(h/16)%256,floor(h/4096)%256,floor(h/1048576)%32,floor(h/33554432)%32
+  if math.type(h)~="integer" or h<MARK or h>0x7fffffff then return nil end
+  -- EdgeTX uses float32 division; never convert a 31-bit header to float.
+  return h & 15,(h >> 4) & 255,(h >> 12) & 255,(h >> 20) & 31,(h >> 25) & 31
 end
 function M.new(base)
   if type(getShmVar)~="function" or type(setShmVar)~="function" then return nil end
   local peer=base==1 and 9 or 1
   local b={epoch=0,peer=0,seq=0,ack=0,kind=0,busy=false}
   local function header()
-    setShmVar(base,MARK+b.kind+b.seq*16+b.ack*4096+b.epoch*1048576+b.peer*33554432)
+    setShmVar(base,MARK | b.kind | (b.seq << 4) | (b.ack << 12) | (b.epoch << 20) | (b.peer << 25))
   end
   function b:reset()
     local _,_,_,old=decode(getShmVar(base))

@@ -1,4 +1,4 @@
--- Rotorflight RF2 custom telemetry decoder, with GPSLive v0.16 MSP mailbox.
+-- Rotorflight RF2 custom telemetry decoder, with GPSLive v0.16a MSP mailbox.
 -- Based on Rotorflight/rotorflight-lua-scripts rf2tlm.lua (GPL-3.0).
 -- The decoder is the sole CRSF FIFO consumer during normal background operation.
 local RFSensors = ...
@@ -8,7 +8,7 @@ local function decU16(data,pos) return bit32.lshift(data[pos],8)+data[pos+1],pos
 local function bit(v,n) return floor(v/2^n)%2==1 end
 local function u16(a,i) return a[i]+256*a[i+1] end
 local function s16(a,i) local x=u16(a,i);return x>=32768 and x-65536 or x end
-local function s32(a,i) local x=u16(a,i)+65536*u16(a,i+2);return x>=2147483648 and x-4294967296 or x end
+local function s32(a,i) return u16(a,i)+65536*s16(a,i+2) end
 
 -- Two independent eight-word mailboxes; only RF2 owns slots 1..8.
 local loadMailbox=loadScript and loadScript("/SCRIPTS/RF2/gpsMailbox.lua")
@@ -46,9 +46,11 @@ end
 local function diagnostic(v) diag=v end
 local function packedCounts()
     local n=0
-    for i=1,8 do n=n+math.min(15,counts[i])*16^(i-1) end
-    -- Shared integers are signed 32-bit.
-    return n>=2147483648 and n-4294967296 or n
+    for i=1,8 do n=n | (math.min(15,counts[i]) << (4*(i-1))) end
+    -- EdgeTX native integers are already signed 32-bit. Normalize the
+    -- same word on desktop Lua, where the integer can be 64-bit.
+    if n>0x7fffffff then n=n-0x100000000 end
+    return n
 end
 local function bump(i) counts[i]=math.min(15,counts[i]+1) end
 local function resetLink()

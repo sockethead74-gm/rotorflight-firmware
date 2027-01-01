@@ -1,4 +1,4 @@
--- GPSLive v0.16 | persistent map / selectable RF2 diagnostics for EdgeTX 2.12.6
+-- GPSLive v0.16a | persistent map / selectable RF2 diagnostics for EdgeTX 2.12.6
 -- GPSLive: event-driven MSP config and captured home; no periodic polling.
 local NAME = "GPSLive"
 local loadMailbox=loadScript and loadScript("/SCRIPTS/RF2/gpsMailbox.lua")
@@ -102,8 +102,7 @@ local function readBridgeDiagnostics(w)
   g.bridgeMask=g.bridgeMask or 0
   g.bridgeCode=g.bridgeCode or 0
   local packed=g.packedCounts or 0
-  if packed<0 then packed=packed+4294967296 end
-  local function nibble(n) return floor(packed/2^(4*n))%16 end
+  local function nibble(n) return (packed >> (4*n)) & 15 end
   g.boxReq=nibble(0);g.homeReq=nibble(1);g.ackReq=nibble(2)
   g.txFrames=nibble(3);g.rxFrames=nibble(4);g.responses=nibble(5)
   g.timeouts=nibble(6);g.errors=nibble(7)
@@ -581,7 +580,7 @@ local function dashboard(w,d)
   line(w,14,450,786,450,col.grid)
   text(w,18,459,d.lat and string.format("LAT %.6f   LON %.6f",d.lat,d.lon) or "LAT --   LON --",col.muted,455,20)
   text(w,400,459,"LIVE TELEMETRY",col.green,245,20,"center")
-  text(w,784,459,"v0.16 LIVE",col.muted,135,20,"right")
+  text(w,784,459,"v0.16a LIVE",col.muted,135,20,"right")
 end
 local function diagnostic(w,d)
   readBridgeDiagnostics(w)
@@ -594,7 +593,7 @@ local function diagnostic(w,d)
     text(w,x,y,label,col.muted,185,w.s<0.8 and 19 or 26)
     text(w,x+185,y,tostring(value),col.white,205,w.s<0.8 and 19 or 26)
   end
-  text(w,15,9,"GPSLive v0.16 - RF2 BRIDGE DEBUG",col.amber,770,35)
+  text(w,15,9,"GPSLive v0.16a - RF2 BRIDGE DEBUG",col.amber,770,35)
   text(w,15,48,g.stage or "STARTING",col.cyan,770,35)
   line(w,15,85,785,85,col.edge)
   row(15,94,"GPST raw / fresh",val(d.rawGPST).." / "..yn(d.gpstFresh))

@@ -1,5 +1,10 @@
 # Rotorflight GPS Hold changelog
 
+## v0.16a — 2027-01-01 — Lua-only fix for v0.16 firmware
+
+- Fix split mailbox header decode on EdgeTX 2.12.6: its float32 division rounded 31-bit headers and corrupted sequence numbers. Use exact integer bitwise packing/extraction with the same wire format. Use exact signed-word diagnostic packing/extraction and signed coordinate decoding; no protocol, layout, state machine, timing or flight-control changes. GPSLive revision label v0.16a; configurator and HEX remain v0.16.
+- Added a float32-sensitive transport regression which fails on v0.16 and passes on v0.16a, signed diagnostic nibble checks and odd-coordinate MSP data checks. Physical radio confirmation pending. Install three replacement Lua files together, remove stale compiled copies and power cycle the radio.
+
 ## v0.16 — 2026-12-31 — Nexus-X development build
 
 - Replace the fixed 16-slot EdgeTX mailbox with two eight-word directional mailboxes (RF2 to GPSLive, GPSLive to RF2). Each direction has one 32-bit header and seven full signed 32-bit payload words; header carries type, sequence, acknowledgment, sender and acknowledged peer epochs. Stop-and-wait publication and independent header acknowledgments preserve pending payloads; cache replay on peer restart. No fragmentation, no extra slots. Six Box dimensions are now separate words. Home, waypoint, diagnostics and foreground heartbeat use typed messages. Widget transport receipt is distinct from the map-render acknowledgment, which echoes target ID, coordinates and bridge token before RF2 sends the unchanged MSP ACK.

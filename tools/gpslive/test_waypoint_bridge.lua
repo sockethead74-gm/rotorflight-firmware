@@ -53,8 +53,8 @@ response(0x4F0E,home);pump(5)
 assert(w.boxDims.left==30 and w.boxDims.floor==-10 and w.boxHome.lat==40)
 arm,mode,dirty=1,6,true
 waitCommand(0x4F0F)
-response(0x4F0F,payload(123,400001000,-830000000,1500));pump(5)
-assert(w.waypoint and w.waypoint.id==123 and w.model.waypointAck==false)
+response(0x4F0F,payload(123,400001003,-830000007,1501));pump(5)
+assert(w.waypoint and w.waypoint.id==123 and w.waypoint.lat==400001003 and w.waypoint.lon==-830000007 and w.waypoint.alt==1501 and w.model.waypointAck==false)
 local before=#starts
 pump(5);assert(#starts==before,"no MSP ACK while diagnostic only")
 widget.update(w,{Debug=0});pump(3)
@@ -66,7 +66,7 @@ mode=5;pump(2);assert(w.model.targetForward>10 and w.model.waypointAck==true)
 mode=3;pump(4);assert(w.model.targetForward==nil and w.model.waypointAck==nil)
 widget.update(w,{Debug=1});mode,dirty=6,true
 waitCommand(0x4F0F)
-response(0x4F0F,payload(124,400002000,-830000000,1500));pump(4)
+response(0x4F0F,payload(124,400002003,-830000009,1503));pump(4)
 assert(w.waypoint and w.waypoint.id==124,"fresh target")
 -- Restart only widget: decoder must replay cached datasets; no FC repoll.
 w=widget.create({w=800,h=480},{Debug=1});pump(10)
@@ -74,4 +74,20 @@ assert(w.boxDims and w.boxHome and w.waypoint and w.waypoint.id==124)
 before=#starts;pump(4);assert(#starts==before,"restart while debug must not ACK")
 mode,dirty=0,false;pump(5);assert(w.model.targetForward==nil and w.model.waypointAck==nil)
 arm=0;pump(4);assert(w.boxHome,"home preserved across disarm")
-print("v0.16 RF2/GPSLive split mailbox, real mock MSP target preview, ACK gate, restart and clear PASS")
+-- Verify all eight diagnostic nibbles, including a negative signed word
+-- whose low bits are lost if decoded using float32 division.
+local function uv(fn,name)
+ for i=1,100 do local key,value=debug.getupvalue(fn,i);if key==name then return value elseif not key then break end end
+ error("missing upvalue "..name)
+end
+local packCounts=uv(uv(bridge.run,"service"),"packedCounts")
+local counters=uv(packCounts,"counts")
+for i=1,8 do counters[i]=i+2 end
+assert(packCounts()==0xA9876543-0x100000000)
+w.dbg.packedCounts=packCounts()
+widget.update(w,{Debug=1})
+widget.refresh(w)
+assert(w.dbg.boxReq==3 and w.dbg.homeReq==4 and w.dbg.ackReq==5 and w.dbg.txFrames==6 and
+       w.dbg.rxFrames==7 and w.dbg.responses==8 and w.dbg.timeouts==9 and w.dbg.errors==10)
+print("v0.16a signed diagnostic counter nibbles PASS")
+print("v0.16a RF2/GPSLive split mailbox, real mock MSP target preview, ACK gate, restart and clear PASS")

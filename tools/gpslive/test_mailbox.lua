@@ -1,5 +1,12 @@
 -- v0.16 transport unit test: directional ownership, backpressure, simultaneous traffic,
 -- signed payloads, sequence wrap, torn-header detection, independent restart.
+-- EdgeTX 2.12.6 has 32-bit integers and float32 division. Round float
+-- arguments to floor as its VM would; preserve exact integer arguments.
+local nativeFloor=math.floor
+math.floor=function(x)
+  if math.type(x)=="float" then x=string.unpack("f",string.pack("f",x)) end
+  return nativeFloor(x)
+end
 local slots,owner={},nil
 local torn=false
 getShmVar=function(i)
@@ -40,4 +47,5 @@ ap();bp();ap()
 assert(not a.busy)
 owner=1;assert(a:send(M.STATUS,{888}));bp();ap()
 assert(bb[#bb][2][1]==888 and not a.busy)
-print("v0.16 mailbox ownership, backpressure, full signed words, simultaneous ACK, wrap, torn read and restart PASS")
+math.floor=nativeFloor
+print("v0.16a float32-sensitive mailbox ownership, backpressure, full signed words, simultaneous ACK, wrap, torn read and restart PASS")
