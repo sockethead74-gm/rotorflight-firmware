@@ -2,9 +2,9 @@ rf2={units={degrees=" deg"}}
 local api=dofile("tools/gps-hold-lua/SCRIPTS/RF2/MSP/mspGpsHold.lua")
 local g=api.groups[1]
 local v=api.defaults(g)
-assert(#g.fields==79 and #v==79)
+assert(#g.fields==80 and #v==80)
 local data=api.encode(g,v)
-assert(#data==158 and data[1]==71 and data[2]==72 and data[3]==15)
+assert(#data==159 and data[1]==71 and data[2]==72 and data[3]==16)
 local q=api.decode(g,data)
 for i,x in ipairs(v) do assert(q[i]==x) end
 local idx={}
@@ -22,14 +22,14 @@ assert(api.decode(g,api.encode(g,v))[idx.gps_hold_declination_deg]==-7)
 data[1]=85;assert(api.decode(g,data)==nil)
 v[idx.gps_hold_braking_accel_max_x10]=1
 assert(api.encode(g,v)==nil)
-print("GPS Hold v0.15 Lua schema, signed values and validation passed")
+print("GPS Hold v0.16 Lua schema, signed values and validation passed")
 
 -- Mock the page: every parameter is a single row with raw integer entry and suffix.
 rf2.useApi=function() return api end
 rf2.radio={template="mock",yMinLimit=20}
 rf2.executeScript=function() return {margin=8,lineSpacing=22,tableSpacing={header=10},listSpacing={field=200}} end
 local page=dofile("tools/gps-hold-lua/SCRIPTS/RF2/PAGES/gps_hold.lua")
-assert(page.title=="GPS Hold v0.15")
+assert(page.title=="GPS Hold v0.16")
 assert(#page.fields==60 and #page.labels==59*3+35)
 for i=2,#page.fields do
     local f=page.fields[i]
@@ -39,17 +39,17 @@ for i=2,#page.fields do
     assert(#cols==3 and cols[1].x>f.sp+f.w and cols[2].x>cols[1].x and cols[3].x>cols[2].x)
     if i>2 then assert(f.y>page.fields[i-1].y) end
 end
-print("GPS Hold v0.15 Lua five-column layout passed (mock only)")
+print("GPS Hold v0.16 Lua five-column layout passed (mock only)")
 
 local boxPage=dofile("tools/gps-hold-lua/SCRIPTS/RF2/PAGES/gps_box.lua")
-assert(boxPage.title=="GPS Box v0.15" and #boxPage.fields==10)
+assert(boxPage.title=="GPS Box v0.16" and #boxPage.fields==10)
 assert(#boxPage.labels==9*3+5)
 rf2.loadSettings=function() return {} end
 rf2.apiVersion=12.09
 local pages=dofile("tools/gps-hold-lua/SCRIPTS/RF2/pages.lua")
 local found={}
 for _,p in ipairs(pages) do found[p.script]=p.title end
-assert(found.gps_hold=="GPS Hold v0.15" and found.gps_box=="GPS Box v0.15" and found.gps_waypoint=="GPS Waypoint v0.15")
+assert(found.gps_hold=="GPS Hold v0.16" and found.gps_box=="GPS Box v0.16" and found.gps_waypoint=="GPS Waypoint v0.16")
 local manifest=assert(loadfile("tools/gps-hold-lua/SCRIPTS/RF2/COMPILE/scripts.lua"))
 local compiled={}
 for i=1,200 do local file=manifest(i);if not file then break end;compiled[file]=true end
@@ -69,7 +69,8 @@ assert(current[idx.gps_box_left]==7 and current[idx.gps_hold_active]==1)
 print("Both menus registered, separate page edits preserve other parameters: PASS")
 
 local waypointPage=dofile("tools/gps-hold-lua/SCRIPTS/RF2/PAGES/gps_waypoint.lua")
-assert(waypointPage.title=="GPS Waypoint v0.15" and #waypointPage.fields==12 and #waypointPage.labels==11*3+5)
+assert(waypointPage.title=="GPS Waypoint v0.16" and #waypointPage.fields==13 and #waypointPage.labels==12*3+5)
 waypointPage:read();waypointPage.fields[7].data.value=-30;waypointPage:write()
 assert(current[idx.gps_waypoint_forward_x10]==-30 and current[idx.gps_box_left]==7 and current[idx.gps_hold_active]==1)
+assert(current[idx.gps_waypoint_bench_test]==0);waypointPage:read();waypointPage.fields[13].data.value=1;waypointPage:write();assert(current[idx.gps_waypoint_bench_test]==1)
 print("Waypoint menu and signed coordinate atomic transaction: PASS")

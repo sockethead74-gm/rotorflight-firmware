@@ -1,5 +1,7 @@
 -- Mock CRSF transport, real RF2 decoder and GPSLive map/ACK; no FC hardware.
 local now,shm,rx,tx=1000,{},{},{}
+local starts={}
+loadScript=function(path) assert(path=="/SCRIPTS/RF2/gpsMailbox.lua");return assert(loadfile("tools/gps-hold-lua/SCRIPTS/RF2/gpsMailbox.lua")) end
 local values={GPS={lat=40.0,lon=-83.0},Sats=10,Hdg=0,Alt=10,GSpd=0}
 BOOL=1;UNIT_RAW=0;SOLID=0;DOTTED=1
 getTime=function() return now end
@@ -11,7 +13,7 @@ getSourceValue=function(n) return values[n],values[n]~=nil,true end
 setTelemetryValue=function(_,_,_,value,_,_,name) values[name]=value end
 bit32={lshift=function(a,b)return a<<b end,band=function(a,b)return a&b end,bxor=function(a,b)return a~b end}
 crossfireTelemetryPop=function() local p=table.remove(rx,1);if p then return p[1],p[2] end end
-crossfireTelemetryPush=function(cmd,a) if cmd then tx[#tx+1]=a end;return true end
+crossfireTelemetryPush=function(cmd,a) if cmd then tx[#tx+1]=a;if a[3]%32>=16 then starts[#starts+1]=a[5]+256*a[6] end end;return true end
 local drawCount=0
 lcd=setmetatable({RGB=function(r,g,b)return r*65536+g*256+b end,drawLine=function(...)drawCount=drawCount+1 end},{__index=function()return function()end end})
 local sensors={
@@ -20,14 +22,19 @@ local sensors={
 }
 local bridge=assert(loadfile("tools/gps-hold-lua/SCRIPTS/RF2/rf2tlm.lua"))(sensors)
 local widget=dofile("tools/gpslive/main.lua")
-local w=widget.create({w=800,h=480},{Debug=0})
-local fid=0
-local function tick() now=now+11;shm[13]=now+1;bridge.run() end
-local function frame(arm,mode,dirty)
+local w=widget.create({w=800,h=480},{Debug=1})
+local fid,arm,mode,dirty=0,0,0,false
+local function tick()
+ now=now+11
  fid=(fid+1)%256
  local s=16384+16*16+mode+(dirty and 1024 or 0)
  rx[#rx+1]={0x88,{0,0,fid,0x12,0x02,arm,0x12,0xF0,s//256,s%256}}
- tick()
+ bridge.run();widget.refresh(w)
+end
+local function pump(n) for _=1,n do tick() end end
+local function waitCommand(cmd)
+ for _=1,16 do if starts[#starts]==cmd then return end;tick() end
+ error(string.format("expected command %x, last %s",cmd,tostring(starts[#starts])))
 end
 local function bytes4(n) return {n&255,(n>>8)&255,(n>>16)&255,(n>>24)&255} end
 local function payload(...)
@@ -38,32 +45,33 @@ local function response(cmd,a)
  for _,b in ipairs(a)do d[#d+1]=b end
  rx[#rx+1]={0x7B,d};tick()
 end
-local function lastCommand() local a=tx[#tx];assert(a);return a[5]+256*a[6] end
-frame(0,0,false)
-assert(lastCommand()==0x4F0C,"box request")
+waitCommand(0x4F0C)
 response(0x4F0C,{30,0,40,0,50,0,10,0,246,255,100,0})
-assert(lastCommand()==0x4F0E,"home request")
+waitCommand(0x4F0E)
 local home=payload(400000000,-830000000);home[9]=0;home[10]=0
-response(0x4F0E,home)
-assert(shm[3]==3 and shm[4]==30+40*512+50*262144)
-frame(1,6,true)
-assert(lastCommand()==0x4F0F,"waypoint GET")
-local target=payload(123,400001000,-830000000,1500)
-response(0x4F0F,target)
-assert(shm[3]==7 and shm[9]==123)
-local before=#tx;tick();assert(#tx==before,"no ACK until target rendered")
-widget.refresh(w)
-assert(drawCount>0 and w.model.targetForward>10 and w.model.boxDims.left==30 and w.model.boxDims.floor==-10)
-assert(shm[9]==-123,"widget consumes exact target")
-tick();assert(lastCommand()==0x4F10,"waypoint ACK")
-for _=1,4 do tick()end
+response(0x4F0E,home);pump(5)
+assert(w.boxDims.left==30 and w.boxDims.floor==-10 and w.boxHome.lat==40)
+arm,mode,dirty=1,6,true
+waitCommand(0x4F0F)
+response(0x4F0F,payload(123,400001000,-830000000,1500));pump(5)
+assert(w.waypoint and w.waypoint.id==123 and w.model.waypointAck==false)
+local before=#starts
+pump(5);assert(#starts==before,"no MSP ACK while diagnostic only")
+widget.update(w,{Debug=0});pump(3)
+assert(drawCount>0 and w.model.targetForward>10 and w.model.boxDims.left==30)
+waitCommand(0x4F10);pump(4)
 response(0x4F10,{})
-frame(1,5,false)
-widget.refresh(w);assert(w.model.targetForward>10)
-frame(1,3,false)
-widget.refresh(w);assert(w.model.targetForward==nil and shm[3]==3)
-frame(1,6,true);assert(lastCommand()==0x4F0F)
-response(0x4F0F,payload(124,400002000,-830000000,1500))
-assert(shm[9]==124,"fresh arm requires fresh target")
-frame(1,0,false);assert(shm[3]==3,"cancel removes preview")
-print("v0.15 real RF2/GPSLive mocked target preview, ACK gate, new target and clear PASS")
+dirty=false;pump(3);assert(w.model.waypointAck==true and w.model.targetForward>10)
+mode=5;pump(2);assert(w.model.targetForward>10 and w.model.waypointAck==true)
+mode=3;pump(4);assert(w.model.targetForward==nil and w.model.waypointAck==nil)
+widget.update(w,{Debug=1});mode,dirty=6,true
+waitCommand(0x4F0F)
+response(0x4F0F,payload(124,400002000,-830000000,1500));pump(4)
+assert(w.waypoint and w.waypoint.id==124,"fresh target")
+-- Restart only widget: decoder must replay cached datasets; no FC repoll.
+w=widget.create({w=800,h=480},{Debug=1});pump(10)
+assert(w.boxDims and w.boxHome and w.waypoint and w.waypoint.id==124)
+before=#starts;pump(4);assert(#starts==before,"restart while debug must not ACK")
+mode,dirty=0,false;pump(5);assert(w.model.targetForward==nil and w.model.waypointAck==nil)
+arm=0;pump(4);assert(w.boxHome,"home preserved across disarm")
+print("v0.16 RF2/GPSLive split mailbox, real mock MSP target preview, ACK gate, restart and clear PASS")

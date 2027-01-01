@@ -17,7 +17,10 @@ int main(void) {
     assert(c.radial_ki_x100==20 && c.braking_jerk_x10==500 && c.axial_kp_x100==400 && c.integral_accel_max_x10==30);
     assert(c.axial_kd_x100==150);
     assert(c.override_pct==5 && c.waypoint_aux_channel==0);
-    assert(c.waypoint_arm_min_us==1300 && c.waypoint_arm_max_us==1699);
+    assert(c.waypoint_arm_min_us==1300 && c.waypoint_arm_max_us==1699 && c.waypoint_bench_test==0);
+    c.waypoint_bench_test=1;assert(gpsHoldConfigValid(&c,13));
+    c.waypoint_bench_test=2;assert(!gpsHoldConfigValid(&c,13));c.waypoint_bench_test=0;
+    migrated=gpsHoldDefaults();memcpy(&migrated,&c,140);assert(migrated.waypoint_bench_test==0);
     migrated=gpsHoldDefaults(); c.waypoint_aux_channel=7;c.waypoint_forward_x10=123;
     memcpy(&migrated,&c,136);
     assert(migrated.waypoint_aux_channel==7 && migrated.waypoint_forward_x10==123 && migrated.waypoint_arm_min_us==1300);

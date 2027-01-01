@@ -1,5 +1,20 @@
 # Rotorflight GPS Hold changelog
 
+## v0.16 — 2026-12-31 — Nexus-X development build
+
+- Replace the fixed 16-slot EdgeTX mailbox with two eight-word directional mailboxes (RF2 to GPSLive, GPSLive to RF2). Each direction has one 32-bit header and seven full signed 32-bit payload words; header carries type, sequence, acknowledgment, sender and acknowledged peer epochs. Stop-and-wait publication and independent header acknowledgments preserve pending payloads; cache replay on peer restart. No fragmentation, no extra slots. Six Box dimensions are now separate words. Home, waypoint, diagnostics and foreground heartbeat use typed messages. Widget transport receipt is distinct from the map-render acknowledgment, which echoes target ID, coordinates and bridge token before RF2 sends the unchanged MSP ACK.
+- GPSLive debug adds Waypoint ACK YES (FC cleared dirty while active), NO (dirty pending), or -- (inactive/stale). GPST stays signed 16-bit with existing bit assignments and no additional sensor. Existing normal map, voice, debug selector and counters retained.
+- GPS Waypoint setting Bench Test Mode (OFF/ON, default OFF, disarmed configuration commit only). ON reproduces the motor-isolated v0.15a live target preview and MSP GET/ACK at zero headspeed; all GPS automatic rate/collective outputs inhibited, including GO. Stock manual outputs still operate: disconnect motor and remove blades. Never fly with Bench Test Mode ON. Normal v0.15 flight behavior retained when OFF.
+- PG5 appended configuration field preserves v0.15's complete prefix; matching RF2 menus v0.16, configuration schema GH16 (159 bytes). Install matching RF2 bridge, common mailbox script and GPSLive together. No new trajectory, mode priority, automatic yaw, touchscreen or control tuning changes.
+- Host regression and mocked radio tests are not physical transmitter, bench or flight validation. Use staged motor-isolated tests first.
+
+## v0.15a — 2026-12-31 — Nexus-X BENCH ONLY
+
+- Dedicated non-flight bench firmware derived from v0.15. With the FC armed, a healthy full estimate, both other GPS mode switches OFF and a nonzero configured displacement, OFF-to-ARM (or OFF-to-GO) captures the real target without rotor speed, established hover or stick override prerequisites.
+- Uses the unchanged v0.15 GPST mode 6, dirty bit, MSP GET/ACK and coordinate format. GO never starts movement; OFF/disarm clears the preview and a fresh selection creates a new ID.
+- Automatic GPS rate and collective outputs are disabled for all GPS modes in this build; normal manual and stock firmware functions are not disabled. Motor physically disconnected and blades removed; never fly this build.
+- Both Lua scripts and their interfaces are unchanged. Nexus-X HEX only; transmitter and bench validation outstanding.
+
 ## v0.15 — 2026-12-31 — Nexus-X development build
 
 - Standalone waypoint AUX selection: OFF / ARM / GO. Existing AUX min/max are GO limits; new ARM range defaults to 1300–1699 µs (GO defaults to 1700–2100 µs). No overlap; waypoint AUX still defaults to disabled. Preserve previous offsets, speed and drag tuning. GPS Hold's global flight-authority enable remains required; its AUX switch is not.

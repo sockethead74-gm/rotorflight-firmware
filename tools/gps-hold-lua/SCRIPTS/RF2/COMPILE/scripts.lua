@@ -127,6 +127,7 @@ local scripts = {
     "/SCRIPTS/RF2/rf2frsky_tlm.lua",
     "/SCRIPTS/RF2/rf2tlm_sensors.lua",
     "/SCRIPTS/RF2/rf2tlm.lua",
+    "/SCRIPTS/RF2/gpsMailbox.lua",
     "/SCRIPTS/RF2/tool.lua",
     "/SCRIPTS/RF2/ui_init.lua",
     "/SCRIPTS/RF2/ui_lcd.lua",

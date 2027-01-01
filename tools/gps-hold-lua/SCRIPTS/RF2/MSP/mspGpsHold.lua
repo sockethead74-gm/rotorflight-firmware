@@ -1,4 +1,4 @@
--- GPL-3.0-or-later. GPS Hold v0.15 atomic configuration; raw CLI integers.
+-- GPL-3.0-or-later. GPS Hold v0.16 atomic configuration; raw CLI integers.
 local native={cmd=0x4F0A,fields={
     {key="gps_hold_active",kind="U8",min=0,max=1,default=0,title="Flight authority (0/1)",scale=1,unit="",section="Mode & Activation"},
     {key="gps_hold_upright_only",kind="U8",min=0,max=1,default=1,title="Upright only (0/1)",scale=1,unit="",section="Mode & Activation"},
@@ -79,10 +79,11 @@ local native={cmd=0x4F0A,fields={
     {key="gps_hold_drag_z_pct",kind="U16",min=0,max=100,default=21,title="Drag Z @ 20 m/s",scale=1,unit="%",section="Heli Model"},
     {key="gps_waypoint_arm_min_us",kind="U16",min=900,max=2100,default=1300,title="ARM min",scale=1,unit="us",section="Waypoint"},
     {key="gps_waypoint_arm_max_us",kind="U16",min=900,max=2100,default=1699,title="ARM max",scale=1,unit="us",section="Waypoint"},
+    {key="gps_waypoint_bench_test",kind="U8",min=0,max=1,default=0,title="Bench Test Mode",scale=1,unit="",section="Waypoint"},
 }}
 local groups={native}
 local function encode(g,values)
-    local bytes={71,72,15}
+    local bytes={71,72,16}
     local v={}
     for i,f in ipairs(g.fields) do
         local x=values[i]
@@ -108,7 +109,7 @@ local function encode(g,values)
     return bytes
 end
 local function decode(g,bytes)
-    if type(bytes)~="table" or #bytes~=158 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=15 then return nil end
+    if type(bytes)~="table" or #bytes~=159 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=16 then return nil end
     local v,p={},4
     for i,f in ipairs(g.fields) do
         local x=bytes[p];p=p+1
@@ -146,7 +147,7 @@ local function disarmed(ok,fail)
 end
 local function commit(values,ok,fail)
     local payload=encode(native,values[1])
-    if not payload or #payload~=158 then fail();return end
+    if not payload or #payload~=159 then fail();return end
     request(0x4F0B,payload,{},function()
         if rf2.runningInSimulator then simulated=values[1] end
         ok()

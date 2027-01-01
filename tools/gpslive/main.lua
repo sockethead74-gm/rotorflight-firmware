@@ -1,6 +1,8 @@
--- GPSLive v0.15 | persistent map / selectable RF2 diagnostics for EdgeTX 2.12.6
+-- GPSLive v0.16 | persistent map / selectable RF2 diagnostics for EdgeTX 2.12.6
 -- GPSLive: event-driven MSP config and captured home; no periodic polling.
 local NAME = "GPSLive"
+local loadMailbox=loadScript and loadScript("/SCRIPTS/RF2/gpsMailbox.lua")
+local MB=loadMailbox and loadMailbox()
 local DIR = "/WIDGETS/GPSLive/voice/"
 local STATES = {[0]="OFF","ALIGN","BRAKE","POSITION HOLD","SLEW","WAYPOINT","WAYPOINT ARMED"}
 local SOUNDS = {[0]="off","align","brake","hold","slew","waypoint","waypointarmed"}
@@ -39,7 +41,7 @@ local function debugEnabled(opts)
 end
 local function create(zone,opts)
   opts=opts or {}
-  return {zone=zone,options=opts,debugMode=debugEnabled(opts),model={},ids={},lastSample=nil,dbg={}}
+  return {zone=zone,options=opts,debugMode=debugEnabled(opts),model={},ids={},lastSample=nil,dbg={},bus=MB and MB.new(9)}
 end
 local function update(w,opts)
   w.options=opts or {}
@@ -91,22 +93,16 @@ local function monitorAudio(w,mode,inside,now,armed,arming)
   end
   w.audioMode,w.audioInside=mode,inside
 end
--- RF2 owns CRSF; GPSLive reads only the validated shared-memory mailbox.
-local BRIDGE_SIG=0x47504238
+-- RF2 owns CRSF; GPSLive owns slots 9..16 and caches validated messages.
 local function bit(v,n) return floor(v/2^n)%2==1 end
-local function shm(i)
-  if type(getShmVar)~="function" then return nil end
-  local v=getShmVar(i)
-  return type(v)=="number" and v or nil
-end
 local function readBridgeDiagnostics(w)
   local g=w.dbg
-  g.bridgePresent=shm(1)==BRIDGE_SIG
-  g.bridgeEpoch=shm(2)
-  g.bridgeMask=shm(3) or 0
-  g.bridgeHeartbeat=shm(14)
-  g.bridgeCode=shm(15) or 0
-  local packed=shm(16) or 0
+  g.bridgePresent=w.bus~=nil and w.bus.peer~=0
+  g.bridgeEpoch=w.bus and w.bus.peer or nil
+  g.bridgeMask=g.bridgeMask or 0
+  g.bridgeCode=g.bridgeCode or 0
+  local packed=g.packedCounts or 0
+  if packed<0 then packed=packed+4294967296 end
   local function nibble(n) return floor(packed/2^(4*n))%16 end
   g.boxReq=nibble(0);g.homeReq=nibble(1);g.ackReq=nibble(2)
   g.txFrames=nibble(3);g.rxFrames=nibble(4);g.responses=nibble(5)
@@ -118,46 +114,43 @@ local function readBridgeDiagnostics(w)
   g.bridgeState=names[g.bridgeCode] or ("CODE "..tostring(g.bridgeCode))
 end
 local function readBridge(w,d)
+  local g=w.dbg
+  if w.bus then
+    w.bus:poll(function(kind,p)
+      if kind==MB.STATUS then
+        g.bridgeMask,g.bridgeCode,g.packedCounts,g.bridgeHeartbeat=p[1],p[2],p[3],p[4]
+      elseif kind==MB.DIMS then
+        local l,r,f,b,lo,hi=p[1],p[2],p[3],p[4],p[5],p[6]
+        g.bridgeHeartbeat=p[7]
+        if l>=0 and l<=500 and r>=0 and r<=500 and f>=0 and f<=500 and b>=0 and b<=500 and
+          l+r>0 and f+b>0 and lo>=-100 and hi>0 and hi<=500 and lo<hi then
+          w.boxDims={left=l,right=r,forward=f,rear=b,floor=lo,ceiling=hi}
+        end
+      elseif kind==MB.HOME then
+        local lat,lon,hd=p[1],p[2],p[3]
+        g.bridgeHeartbeat=p[4]
+        if p[5]==1 and abs(lat)<=900000000 and abs(lon)<=1800000000 and hd>=0 and hd<36000 then
+          w.boxHome={lat=lat/1e7,lon=lon/1e7,heading=hd/100,coslat=cos(lat/1e7*rad)}
+          g.homeLat,g.homeLon,g.homeHeading=lat/1e7,lon/1e7,hd/100
+        end
+      elseif kind==MB.WAYPOINT then
+        g.bridgeHeartbeat=p[6]
+        if p[1]>0 and abs(p[2])<=900000000 and abs(p[3])<=1800000000 and p[5]>0 then
+          w.waypoint={id=p[1],lat=p[2],lon=p[3],alt=p[4],token=p[5]}
+        else w.waypoint=nil end
+        w.consumedToken=nil;w.renderedToken=nil
+      end
+    end,function()
+      w.boxDims=nil;w.boxHome=nil;w.home=nil;w.waypoint=nil
+      w.consumedToken=nil;w.renderedToken=nil
+      g.bridgeHeartbeat=nil;g.bridgeMask=0;g.bridgeCode=0;g.packedCounts=0
+      g.homeLat,g.homeLon,g.homeHeading=nil,nil,nil
+      w.lastHeartbeat=nil
+    end)
+  end
   readBridgeDiagnostics(w)
-  if not w.dbg.bridgePresent then
-    w.dbg.stage="WAIT RF2 BRIDGE";w.home=w.boxHome or w.home;return
-  end
-  local t=getTime()
-  local hb=w.dbg.bridgeHeartbeat
-  local epoch=w.dbg.bridgeEpoch
-  if not w.dbg.bridgeFresh or not epoch or epoch<=0 then
-    w.dbg.stage="WAIT RF2 TELEMETRY";w.home=w.boxHome or w.home;return
-  end
-  if w.bridgeEpoch~=epoch then
-    -- A new RF2 epoch means a new radio/bridge session; do not carry a stale
-    -- takeoff reference across it. Ordinary disarm does not change the epoch.
-    w.boxDims=nil;w.boxHome=nil;w.home=nil;w.waypoint=nil;w.bridgeEpoch=epoch
-  end
-  local m=w.dbg.bridgeMask
-  if bit(m,0) then
-    local a,bp=shm(4),shm(5)
-    local b={}
-    if a and bp then
-      b={left=a%512,right=floor(a/512)%512,forward=floor(a/262144)%512,
-         rear=bp%512,floor=floor(bp/512)%1024-100,ceiling=floor(bp/524288)%512}
-    end
-    if b.left and b.right and b.forward and b.rear and b.floor and b.ceiling and
-      b.left>=0 and b.left<=500 and b.right>=0 and b.right<=500 and
-      b.forward>=0 and b.forward<=500 and b.rear>=0 and b.rear<=500 and
-      b.left+b.right>0 and b.forward+b.rear>0 and b.floor>=-100 and
-      b.ceiling>0 and b.ceiling<=500 and b.floor<b.ceiling then
-      w.boxDims=b
-    end
-  end
-  -- Keep the last verified home reference across disarm and temporary mailbox
-  -- invalidation. A new RF2 bridge epoch above is the explicit power/reconnect reset.
-  if bit(m,1) and d.boxStatus and bit(d.boxStatus,4) then
-    local lat,lon,hd=shm(10),shm(11),shm(12)
-    if lat and lon and hd and abs(lat)<=900000000 and abs(lon)<=1800000000 and hd>=0 and hd<36000 then
-      w.boxHome={lat=lat/1e7,lon=lon/1e7,heading=hd/100,coslat=cos(lat/1e7*rad)}
-      w.dbg.homeLat,w.dbg.homeLon,w.dbg.homeHeading=lat/1e7,lon/1e7,hd/100
-    end
-  end
+  if not g.bridgePresent then g.stage="WAIT RF2 BRIDGE";w.home=w.boxHome or w.home;return end
+  if not g.bridgeFresh then g.stage="WAIT RF2 TELEMETRY";w.home=w.boxHome or w.home;return end
   w.home=w.boxHome or w.home
   local dirty= d.boxStatus~=nil and bit(d.boxStatus,2)
   if not dirty and w.boxDims and w.boxHome then w.dbg.stage="SYNC COMPLETE"
@@ -274,9 +267,11 @@ local function sample(w)
     d.dist=sqrt(north*north+east*east)
     if d.dist>2 then d.bearing=(atan2(-east,-north)/rad)%360 end
   end
-  d.targetRight,d.targetForward=nil,nil
-  if d.armed==true and (d.mode==5 or d.mode==6) and w.dbg.bridgePresent and w.dbg.bridgeFresh and bit(w.dbg.bridgeMask,2) and home then
-    local lat,lon,alt,id=shm(6),shm(7),shm(8),shm(9)
+  d.targetRight,d.targetForward,d.targetId=nil,nil,nil
+  d.waypointAck=nil
+  if packed and d.gpstFresh and d.armed==true and (d.mode==5 or d.mode==6) then d.waypointAck=not d.waypointDirty end
+  if d.armed==true and (d.mode==5 or d.mode==6) and w.dbg.bridgePresent and w.dbg.bridgeFresh and w.waypoint and home then
+    local lat,lon,alt,id=w.waypoint.lat,w.waypoint.lon,w.waypoint.alt,w.waypoint.id
     if lat and lon and alt and id and id~=0 and abs(lat)<=900000000 and abs(lon)<=1800000000 then
       local a=home.heading*rad
       local ww=sqrt(1-0.00669437999*sin(home.lat*rad)^2)
@@ -286,6 +281,9 @@ local function sample(w)
       d.targetId=id
     end
   else d.targetId=nil end
+  if d.armed==false or (d.mode~=5 and d.mode~=6) then
+    w.waypoint=nil;w.renderedToken=nil;w.consumedToken=nil
+  end
   return d
 end
 local function background(w) sample(w) end
@@ -475,7 +473,7 @@ local function map(w,d)
       line(w,tx-6,ty+6,tx+6,ty-6,col.cyan)
       -- Acknowledge mailbox consumption only after the target is visible.
       if d.mode==6 and d.waypointDirty and d.targetId and d.targetId>0 and
-         type(setShmVar)=="function" and shm(9)==d.targetId then setShmVar(9,-d.targetId) end
+         w.waypoint and w.waypoint.id==d.targetId then w.renderedToken=w.waypoint.token end
     end
     if d.heading then heli(w,xx,yy,d.heading-d.takeoff,1,l+1,top+1,l+ww-1,top+hh-1)
     else circle(w,xx,yy,6,col.blue) end
@@ -583,7 +581,7 @@ local function dashboard(w,d)
   line(w,14,450,786,450,col.grid)
   text(w,18,459,d.lat and string.format("LAT %.6f   LON %.6f",d.lat,d.lon) or "LAT --   LON --",col.muted,455,20)
   text(w,400,459,"LIVE TELEMETRY",col.green,245,20,"center")
-  text(w,784,459,"v0.15 LIVE",col.muted,135,20,"right")
+  text(w,784,459,"v0.16 LIVE",col.muted,135,20,"right")
 end
 local function diagnostic(w,d)
   readBridgeDiagnostics(w)
@@ -596,7 +594,7 @@ local function diagnostic(w,d)
     text(w,x,y,label,col.muted,185,w.s<0.8 and 19 or 26)
     text(w,x+185,y,tostring(value),col.white,205,w.s<0.8 and 19 or 26)
   end
-  text(w,15,9,"GPSLive v0.15 - RF2 BRIDGE DEBUG",col.amber,770,35)
+  text(w,15,9,"GPSLive v0.16 - RF2 BRIDGE DEBUG",col.amber,770,35)
   text(w,15,48,g.stage or "STARTING",col.cyan,770,35)
   line(w,15,85,785,85,col.edge)
   row(15,94,"GPST raw / fresh",val(d.rawGPST).." / "..yn(d.gpstFresh))
@@ -625,11 +623,16 @@ local function diagnostic(w,d)
   row(415,374,"Shared home",g.bridgeMask and bit(g.bridgeMask,1) and "VALID" or "--")
   row(415,402,"RSSI",getRSSI and val(getRSSI()) or "--")
   line(w,15,437,785,437,col.edge)
-  text(w,15,446,"Bridge diagnostic: "..g.bridgeState,g.bridgeCode==0 and col.green or col.amber,770,26)
+  text(w,15,446,"Bridge diagnostic: "..g.bridgeState,g.bridgeCode==0 and col.green or col.amber,455,26)
+  text(w,785,446,"Waypoint ACK: "..yn(d.waypointAck),d.waypointAck==true and col.green or d.waypointAck==false and col.amber or col.muted,290,26,"right")
+end
+local function sendHeartbeat(w,t)
+  if w.bus and (not w.lastHeartbeat or t<w.lastHeartbeat or t-w.lastHeartbeat>=20) then
+    if w.bus:send(MB.HEARTBEAT,{t+1}) then w.lastHeartbeat=t end
+  end
 end
 local function refresh(w,event,touch)
   palette()
-  if type(setShmVar)=="function" then setShmVar(13,getTime()+1) end
   local d=sample(w)
   config(w,event)
   -- A small widget is only a launcher; use the widget full-screen menu.
@@ -637,6 +640,7 @@ local function refresh(w,event,touch)
     lcd.drawFilledRectangle(0,0,w.width,w.height,col.bg)
     lcd.drawText(3,2,"GPSLive",col.green)
     if w.height>35 then lcd.drawText(3,22,"Full screen",col.white) end
+    sendHeartbeat(w,getTime())
     return
   end
   -- Clear entire current buffer to avoid letterbox remnants on other radios.
@@ -647,5 +651,15 @@ local function refresh(w,event,touch)
   -- BOOL as a safeguard for radios that recreate the options table on refresh.
   w.debugMode=debugEnabled(w.options)
   if w.debugMode then diagnostic(w,d) else dashboard(w,d) end
+  if w.bus then
+    local t=getTime()
+    local p=w.waypoint
+    if not w.debugMode and d.armed==true and d.mode==6 and d.waypointDirty and p and
+      w.renderedToken==p.token and w.consumedToken~=p.token then
+      if w.bus:send(MB.CONSUMED,{p.id,p.lat,p.lon,p.alt,p.token,t+1}) then
+        w.consumedToken=p.token;w.lastHeartbeat=t
+      end
+    else sendHeartbeat(w,t) end
+  end
 end
 return {name=NAME,options=options,create=create,update=update,background=background,refresh=refresh}

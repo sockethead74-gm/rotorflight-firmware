@@ -1,4 +1,4 @@
--- Rotorflight RF2 custom telemetry decoder, with GPSLive v0.15 MSP mailbox.
+-- Rotorflight RF2 custom telemetry decoder, with GPSLive v0.16 MSP mailbox.
 -- Based on Rotorflight/rotorflight-lua-scripts rf2tlm.lua (GPL-3.0).
 -- The decoder is the sole CRSF FIFO consumer during normal background operation.
 local RFSensors = ...
@@ -10,13 +10,13 @@ local function u16(a,i) return a[i]+256*a[i+1] end
 local function s16(a,i) local x=u16(a,i);return x>=32768 and x-65536 or x end
 local function s32(a,i) local x=u16(a,i)+65536*u16(a,i+2);return x>=2147483648 and x-4294967296 or x end
 
--- EdgeTX color radio shared RAM, not FC telemetry sensors or SD writes.
--- 1 signature, 2 epoch, 3 valid mask; 4..5 packed dimensions, 6..9 waypoint, 10..12 home;
--- 13 foreground widget heartbeat, 14 decoder heartbeat, 15 diagnostic.
-local SIG=0x47504238
+-- Two independent eight-word mailboxes; only RF2 owns slots 1..8.
+local loadMailbox=loadScript and loadScript("/SCRIPTS/RF2/gpsMailbox.lua")
+local MB=loadMailbox and loadMailbox()
+local bus=MB and MB.new(1)
 local GETBOX,ACKBOX,GETHOME=0x4F0C,0x4F0D,0x4F0E
 local GETWP,ACKWP=0x4F0F,0x4F10
-local bridgeOK=type(setShmVar)=="function" and type(getShmVar)=="function"
+local bridgeOK=bus~=nil
 local mask=0
 local arm,armTime,armedAt,status,statusTime,lastDirty,ref,lastRef
 local pending,seq,wasForeground=nil,0,false
@@ -26,38 +26,38 @@ local boxFetchedForDirty=false
 local boxPayload=nil
 local TIMEOUT_MS,RETRY_MS=500,300
 local counts={0,0,0,0,0,0,0,0}
-local function publishMask(v) mask=v;if bridgeOK then setShmVar(3,v) end end
-local function clearDims() if bit(mask,0) then publishMask(mask-1) end end
-local function clearHome() if bit(mask,1) then publishMask(mask-2) end end
+local dims,home,wp,consumed,widgetHeartbeat
+local token,diag,lastStatus=0,0,0
+local news={dims=true,home=true,wp=true}
+local function publishMask(v) mask=v end
+local function clearDims() if bit(mask,0) then publishMask(mask-1) end;dims=nil;news.dims=true end
+local function clearHome() if bit(mask,1) then publishMask(mask-2) end;home=nil;news.home=true end
 local function clearWP()
-    if bit(mask,2) then publishMask(mask-4) end
+    if wpPayload or bit(mask,2) then
+        if bit(mask,2) then publishMask(mask-4) end
+        wp=nil;consumed=nil;news.wp=true
+    end
     wpPayload,wpId=nil,nil
     if pending and (pending.cmd==GETWP or pending.cmd==ACKWP) then pending=nil end
 end
 local function retryKey(cmd)
     return cmd==GETBOX and "box" or cmd==GETHOME and "home" or cmd==ACKBOX and "ack" or "wp"
 end
-local function diagnostic(v) if bridgeOK then setShmVar(15,v) end end
-local function publishCounts()
-    if not bridgeOK then return end
+local function diagnostic(v) diag=v end
+local function packedCounts()
     local n=0
     for i=1,8 do n=n+math.min(15,counts[i])*16^(i-1) end
-    setShmVar(16,n)
+    -- Shared integers are signed 32-bit.
+    return n>=2147483648 and n-4294967296 or n
 end
-local function bump(i)
-    counts[i]=math.min(15,counts[i]+1);publishCounts()
-end
-if bridgeOK then
-    setShmVar(3,0);setShmVar(14,0);setShmVar(15,0);setShmVar(16,0)
-    setShmVar(2,(getShmVar(2) or 0)%2147483646+1)
-    setShmVar(1,SIG)
-end
+local function bump(i) counts[i]=math.min(15,counts[i]+1) end
 local function resetLink()
     arm,armTime,armedAt,status,statusTime,lastDirty,ref,lastRef=nil,nil,nil,nil,nil,nil,nil,nil
     pending=nil;wasForeground=false;boxPayload=nil;boxFetchedForDirty=false
     retryAt.box,retryAt.home,retryAt.ack=0,0,0
     wpMode,wpDirty,wpPayload,wpId=nil,nil,nil,nil;retryAt.wp=0
-    publishMask(0);setShmVar(14,0);diagnostic(0)
+    publishMask(0);dims,home,wp,consumed,widgetHeartbeat=nil,nil,nil,nil,nil
+    news={dims=true,home=true,wp=true};lastStatus=0;diagnostic(0)
 end
 local function observe(sid,val,t)
     if not bridgeOK then return end
@@ -159,10 +159,10 @@ local function send(t)
     end
 end
 local function canAck()
-    if not bit(status or 0,2) or not bit(mask,0) or not boxPayload then return false end
+    if not bit(status or 0,2) or not bit(mask,0) or not boxPayload or news.dims or (bus.busy and bus.kind==MB.DIMS) then return false end
     -- Before the first home capture, acknowledge box configuration while
     -- disarmed. Once a home exists, require both mailbox datasets.
-    if ref then return bit(mask,1) end
+    if ref then return bit(mask,1) and not news.home and not (bus.busy and bus.kind==MB.HOME) end
     return arm==false
 end
 local function complete(p,t)
@@ -172,7 +172,7 @@ local function complete(p,t)
         local l,r,f,b,lo,hi=u16(a,1),u16(a,3),u16(a,5),u16(a,7),s16(a,9),s16(a,11)
         if l<=500 and r<=500 and f<=500 and b<=500 and l+r>0 and f+b>0 and lo>=-100 and hi>0 and hi<=500 and lo<hi then
             clearDims()
-            setShmVar(4,l+r*512+f*262144);setShmVar(5,b+(lo+100)*512+hi*524288)
+            dims={l,r,f,b,lo,hi};news.dims=true
             publishMask(mask+1);boxPayload=a;boxFetchedForDirty=true
             bump(6);diagnostic(0)
             retryAt.box=t+1000;retryAt.ack=0
@@ -182,7 +182,7 @@ local function complete(p,t)
         local id,lat,lon,alt=s32(a,1),s32(a,5),s32(a,9),s32(a,13)
         if id>0 and abs(lat)<=900000000 and abs(lon)<=1800000000 then
             clearWP()
-            setShmVar(6,lat);setShmVar(7,lon);setShmVar(8,alt);setShmVar(9,id)
+            token=token%2147483646+1;wp={id,lat,lon,alt,token};news.wp=true
             wpPayload=a;wpId=id;publishMask(mask+4);retryAt.wp=t
             bump(6);diagnostic(0);return
         end
@@ -193,7 +193,7 @@ local function complete(p,t)
     elseif p.cmd==GETHOME and #a==10 then
         local lat,lon,hd=s32(a,1),s32(a,5),u16(a,9)
         if abs(lat)<=900000000 and abs(lon)<=1800000000 and hd<36000 then
-            clearHome();setShmVar(10,lat);setShmVar(11,lon);setShmVar(12,hd)
+            clearHome();home={lat,lon,hd};news.home=true
             publishMask(mask+2);bump(6);diagnostic(0);retryAt.home=t+1000;retryAt.ack=0
             return
         end
@@ -222,14 +222,37 @@ local function reply(a,t)
 end
 local function service(t)
     if not bridgeOK then return end
-    local hb=getShmVar(13)
-    local foreground=hb and hb>0 and age(t,hb-1)<=50
+    bus:poll(function(kind,p)
+        if kind==MB.HEARTBEAT then widgetHeartbeat=p[1]
+        elseif kind==MB.CONSUMED and wp and wpMode==6 and wpDirty and arm==true and
+            age(t,p[6]-1)<=50 and p[1]==wp[1] and p[2]==wp[2] and p[3]==wp[3] and
+            p[4]==wp[4] and p[5]==wp[5] then
+            consumed=p[5];widgetHeartbeat=p[6]
+        end
+    end,function()
+        widgetHeartbeat,consumed=nil,nil
+        news={dims=true,home=true,wp=true};lastStatus=0
+    end)
+    local foreground=widgetHeartbeat and widgetHeartbeat>0 and age(t,widgetHeartbeat-1)<=50
     if (armTime and age(t,armTime)>350) or (statusTime and age(t,statusTime)>150) or (getRSSI and getRSSI()==0) then
         if status~=nil or arm~=nil then resetLink() end
         return
     end
     if not armTime or not statusTime then return end
-    setShmVar(14,t+1)
+    -- Snapshots use full words; 7th word carries a timestamp or validity.
+    -- Publish ordered latest caches, preserving in-flight payload until its transport ACK.
+    if not bus.busy and news.wp then
+        local p=wp and {wp[1],wp[2],wp[3],wp[4],wp[5],t+1} or {0,0,0,0,0,t+1}
+        if bus:send(MB.WAYPOINT,p) then news.wp=false end
+    elseif not bus.busy and news.dims then
+        local p=dims and {dims[1],dims[2],dims[3],dims[4],dims[5],dims[6],t+1} or {0,0,0,0,0,0,t+1}
+        if bus:send(MB.DIMS,p) then news.dims=false end
+    elseif not bus.busy and news.home then
+        local p=home and {home[1],home[2],home[3],t+1,1} or {0,0,0,t+1,0}
+        if bus:send(MB.HOME,p) then news.home=false end
+    elseif not bus.busy and (t<lastStatus or t-lastStatus>=20 or lastStatus==0) then
+        if bus:send(MB.STATUS,{mask,diag,packedCounts(),t+1}) then lastStatus=t end
+    end
     if not foreground then pending=nil;wasForeground=false;return end
     wasForeground=true
     if pending then send(t);return end
@@ -247,7 +270,7 @@ local function service(t)
     if wpMode==6 and wpDirty and t>=retryAt.wp and allowed(GETWP,t) then
         if not wpPayload then
             if begin(GETWP,{},t) then send(t) end
-        elseif getShmVar(9)==-wpId then
+        elseif wp and consumed==wp[5] then
             if begin(ACKWP,wpPayload,t) then send(t) end
         end
     end
