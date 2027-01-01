@@ -468,6 +468,8 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
 #include "common/axis.h"
 #include "sensors/gyro.h"
 
+// v0.15a BENCH ONLY: never grant automatic GPS control output.
+#define GPS_WAYPOINT_BENCH_ONLY 1
 static h3cState_t controller;
 static gpsHoldConfig_t applied;
 static bool configured, ready, haveTick;
@@ -600,6 +602,39 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     bi.headingRad=atan2f(-rMat[1][0],rMat[0][0])+applied.declination_deg*H3C_RAD;
     boxUpdate(&box,&bi);
 
+    if (GPS_WAYPOINT_BENCH_ONLY) {
+        // Use the real estimate and configured offsets, but do not run the
+        // flight controller or require rotor speed / an established hover.
+        const waypointSwitch_e ws=waypointSwitch();
+        const bool eligible=armed && full && noConflict() && gpsHoldFlightAuthority() &&
+            !applied.vertical_only && hs!=HOLD_AUX_ON && bs!=HOLD_AUX_ON &&
+            !memcmp(&applied,gpsHoldConfig(),sizeof(applied));
+        if(!eligible || !waypointSelected(ws)) {
+            invalidate();
+            waypointReady=eligible && ws==WP_OFF;
+            return;
+        }
+        if(!waypointReady)return;
+        waypointOwner=true;
+        if(waypointPhase==WP_CAPTURE) {
+            const float f=applied.waypoint_forward_x10*.1f,r=applied.waypoint_right_x10*.1f,u=applied.waypoint_up_x10*.1f;
+            if(f!=0 || r!=0 || u!=0) {
+                const float co=cosf(bi.headingRad),sn=sinf(bi.headingRad);
+                waypointTarget[0]=be.p[0]+f*co-r*sn;
+                waypointTarget[1]=be.p[1]+f*sn+r*co;
+                waypointTarget[2]=be.p[2]+u;
+                if(gpsHoldOriginToLatLon(waypointTarget,&waypointWire[0],&waypointWire[1])) {
+                    waypointWire[2]=(int32_t)lrintf(clamp(waypointTarget[2]*100,-2000000000.0f,2000000000.0f));
+                    waypointId=(waypointId%2147483646U)+1U;
+                    waypointPhase=WP_PENDING;
+                }
+            }
+        }
+        // GO is preview-only too; even a valid ACK cannot initiate movement.
+        outputStamp=(uint32_t)now;
+        return;
+    }
+
     if(applied.braking_jerk_x10<10U) {invalidate();return;}
     if(ARMING_FLAG(ARMED) && memcmp(&applied,gpsHoldConfig(),sizeof(applied))) {invalidate();return;}
     const holdAuxState_e sw=hs;
@@ -727,6 +762,13 @@ static bool requestStillValid(timeUs_t now) {
     return switchState()==HOLD_AUX_ON && !overrideLatched && !emergencyOverride();
 }
 int16_t gpsHoldTelemetryValue(timeUs_t now) {
+    if(GPS_WAYPOINT_BENCH_ONLY) {
+        return configured && gpsHoldFlightAuthority() && ARMING_FLAG(ARMED) &&
+            waypointOwner && (waypointPhase==WP_PENDING || waypointPhase==WP_ACKED) &&
+            (uint32_t)now-outputStamp<=30000U && waypointSelected(waypointSwitch()) &&
+            switchState()!=HOLD_AUX_ON && boxSwitch()!=HOLD_AUX_ON &&
+            fullEstimate(now) && noConflict() ? 6 : 0;
+    }
     // Match output authority checks without calling outputAvailable(), which can invalidate the controller.
     if(!configured || !gpsHoldFlightAuthority() || !controller.valid ||
         (uint32_t)now-outputStamp>30000U || !requestStillValid(now) ||
@@ -746,6 +788,7 @@ bool gpsWaypointAck(timeUs_t now,uint32_t id,const int32_t data[3]) {
     waypointPhase=WP_ACKED;return true;
 }
 static bool outputAvailable(timeUs_t now) {
+    if(GPS_WAYPOINT_BENCH_ONLY)return false;
     if(!gpsHoldFlightAuthority()||!configured||!controller.valid) return false;
     if(waypointOwner && emergencyOverride()) {waypointOverride=true;waypointReady=false;invalidate();return false;}
     if(!boxOwner && switchState()==HOLD_AUX_ON && emergencyOverride()) {

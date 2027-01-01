@@ -1,5 +1,12 @@
 # Rotorflight GPS Hold changelog
 
+## v0.15a — 2026-12-31 — Nexus-X BENCH ONLY
+
+- Dedicated non-flight bench firmware derived from v0.15. With the FC armed, a healthy full estimate, both other GPS mode switches OFF and a nonzero configured displacement, OFF-to-ARM (or OFF-to-GO) captures the real target without rotor speed, established hover or stick override prerequisites.
+- Uses the unchanged v0.15 GPST mode 6, dirty bit, MSP GET/ACK and coordinate format. GO never starts movement; OFF/disarm clears the preview and a fresh selection creates a new ID.
+- Automatic GPS rate and collective outputs are disabled for all GPS modes in this build; normal manual and stock firmware functions are not disabled. Motor physically disconnected and blades removed; never fly this build.
+- Both Lua scripts and their interfaces are unchanged. Nexus-X HEX only; transmitter and bench validation outstanding.
+
 ## v0.15 — 2026-12-31 — Nexus-X development build
 
 - Standalone waypoint AUX selection: OFF / ARM / GO. Existing AUX min/max are GO limits; new ARM range defaults to 1300–1699 µs (GO defaults to 1700–2100 µs). No overlap; waypoint AUX still defaults to disabled. Preserve previous offsets, speed and drag tuning. GPS Hold's global flight-authority enable remains required; its AUX switch is not.

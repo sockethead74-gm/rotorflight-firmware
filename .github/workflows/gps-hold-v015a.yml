@@ -1,0 +1,35 @@
+name: GPS Hold v0.15a BENCH ONLY Nexus-X
+on:
+  push:
+    branches: [gps-hold-v0.15a-bench]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nexus-x:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Box Mode host tests
+        run: gcc -std=c11 -Wall -Wextra -Werror -Isrc/main tests/box_mode.c src/main/flight/box_mode.c -lm -o /tmp/test-box && /tmp/test-box
+      - name: Packed GPST tests
+        run: gcc -std=c11 -Wall -Wextra -Werror -Isrc/main tests/gpst_pack.c -o /tmp/test-gpst && /tmp/test-gpst
+      - name: GPS Hold host and migration tests
+        run: bash tools/gps-hold/run-tests.sh
+      - name: Stock GPS, arming and DShot regression tests
+        run: bash tools/poshold-v04/run-host-tests.sh .
+      - name: Install ARM tools
+        run: make arm_sdk_install
+      - name: Compile STM32F7X2 firmware
+        run: make STM32F7X2 OPTIONS="USE_NEXUS_LEAN USE_GPS_HOLD" FC_VER_SUFFIX="gps-hold.15a" FLASH_CONFIG_ERASE=no
+      - name: Embed and validate Nexus-X
+        run: |
+          python3 -m pip install intelhex==2.3.0
+          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-gps-hold.15a NEXUS_X
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rotorflight-gps-hold-v0.15a-bench-nexus-x
+          path: obj/rotorflight_4.6.0-gps-hold.15a_NEXUS_X.hex
+          if-no-files-found: error
