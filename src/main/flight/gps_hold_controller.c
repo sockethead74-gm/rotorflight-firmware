@@ -19,6 +19,26 @@ static bool limit3(float v[3],float max) {
     return true;
 }
 void h3cReset(h3cState_t *s) { memset(s,0,sizeof(*s)); }
+// Outer heading P only. Heading is NEU clockwise-positive; Rotorflight gyro
+// and PID yaw setpoint are clockwise-negative. Do not hold yaw when unrequested.
+bool h3cWaypointYawStep(h3cWaypointYaw_t *s,const h3cInput_t *i,const float target[3],
+    bool request,bool upright,bool settled,bool horizontal,float kp,float maxRate,float tolerance) {
+    if(!request) {memset(s,0,sizeof(*s));return false;}
+    s->active=false;s->rate=0;
+    if(!upright || !gpsHoldImuFinite(i->yaw) || !finiteVec(i->p) || !finiteVec(target) ||
+       !gpsHoldImuFinite(kp) || !gpsHoldImuFinite(maxRate) || !gpsHoldImuFinite(tolerance) ||
+       kp<=0 || maxRate<=0 || tolerance<=0) return false;
+    if(!s->latched) {
+        if(!settled)return false;
+        const float n=target[0]-i->p[0],e=target[1]-i->p[1];
+        s->heading=horizontal && hypotf(n,e)>i->waypointPositionTolerance?atan2f(e,n):i->yaw;
+        s->latched=true;
+    }
+    const float difference=s->heading-i->yaw;
+    const float error=atan2f(sinf(difference),cosf(difference))/H3C_RAD;
+    s->active=true;s->rate=clamp(-kp*error,-maxRate,maxRate);
+    return fabsf(error)<=tolerance;
+}
 static bool configOK(const h3cConfig_t *c) {
     const float values[]={c->trackingTolerance,c->kpRadial,c->kiRadial,c->kdRadial,c->kpAxial,c->kiAxial,c->kdAxial,c->brakingAccel,c->brakingMin,c->brakingTime,c->slewAccel,c->jerk,c->rate,c->angularAccel,
         c->alignStart,c->alignFull,c->exitSpeed,c->settle,c->blend,c->hoverPitch,
@@ -473,8 +493,9 @@ static gpsHoldConfig_t applied;
 static bool configured, ready, haveTick;
 static bool overrideLatched, waypointOwner, waypointReady, waypointOverride;
 typedef enum { WP_INVALID, WP_OFF, WP_ARM, WP_GO } waypointSwitch_e;
-typedef enum { WP_CAPTURE, WP_PENDING, WP_ACKED, WP_MOVING, WP_ARRIVED } waypointPhase_e;
+typedef enum { WP_CAPTURE, WP_PENDING, WP_ACKED, WP_YAW_ALIGN, WP_MOVING, WP_ARRIVED } waypointPhase_e;
 static waypointPhase_e waypointPhase;
+static h3cWaypointYaw_t waypointYaw;
 static uint32_t waypointId;
 static int32_t waypointWire[3];
 static float waypointTarget[3];
@@ -577,6 +598,7 @@ static void invalidate(void) {
     h3cReset(&controller); boxOwner=false; ready=false; haveTick=false;
     if(waypointOwner)waypointReady=false;
     waypointOwner=false;waypointPhase=WP_CAPTURE;gpsHoldTelemetryState=0;
+    memset(&waypointYaw,0,sizeof(waypointYaw));
 }
 void gpsHoldControllerUpdate(timeUs_t now) {
     if(!ARMING_FLAG(ARMED)) {
@@ -648,6 +670,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     if(waypointOwner && !wpRequested) {invalidate();if(ws==WP_OFF)waypointReady=wpEligible;}
     if(boxOwner!=boxRequested || waypointOwner!=wpRequested) {
         h3cReset(&controller);haveTick=false;boxOwner=boxRequested;waypointOwner=wpRequested;waypointPhase=WP_CAPTURE;
+        memset(&waypointYaw,0,sizeof(waypointYaw));
     }
     if((sw!=HOLD_AUX_ON && !boxRequested && !wpRequested) || !eligible) {
         invalidate();
@@ -709,23 +732,42 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     i.yaw=atan2f(i.r[1][0],i.r[0][0]);
     i.waypointHold=waypointOwner;
     i.waypointAbsolute=true;
-    if(waypointOwner && ws==WP_ARM && (waypointPhase==WP_MOVING || waypointPhase==WP_ARRIVED)) {
+    if(waypointOwner && ws==WP_ARM && (waypointPhase==WP_YAW_ALIGN || waypointPhase==WP_MOVING || waypointPhase==WP_ARRIVED)) {
         waypointPhase=WP_CAPTURE;
         controller.waypointActive=false;controller.waypointBraking=false;
         // Retain continuous reference velocity/acceleration; existing trajectory
         // decelerates to hover with the zero pilot reference.
     }
-    i.waypointAllowed=waypointOwner && (waypointPhase==WP_MOVING || (waypointPhase==WP_ACKED && ws==WP_GO));
-    i.waypointTrigger=waypointOwner && waypointPhase==WP_ACKED && ws==WP_GO;
     memcpy(i.waypointOffset,waypointTarget,sizeof(waypointTarget));
     i.waypointSpeed=applied.waypoint_velocity_x10*.1f;
     i.waypointPositionTolerance=applied.waypoint_position_tolerance_cm*.01f;
     i.waypointVelocityTolerance=applied.waypoint_velocity_tolerance_x10*.1f;
+    // Enter yaw alignment only after acknowledged target and GO. The existing
+    // hover continues until the heading tolerance is satisfied; no trajectory
+    // changes after translation begins. ARM, cancel, arrival and loss release yaw.
+    if(waypointOwner && applied.waypoint_auto_yaw && wpRequested && ws==WP_GO && waypointPhase==WP_ACKED)
+        waypointPhase=WP_YAW_ALIGN;
+    const bool yawRequested=waypointOwner && applied.waypoint_auto_yaw && ws==WP_GO &&
+        (waypointPhase==WP_YAW_ALIGN || waypointPhase==WP_MOVING);
+    const bool yawUpright=controller.sign>0 && i.r[2][2]>0 &&
+        hypotf(i.r[0][0],i.r[1][0])>1e-3f;
+    const bool yawSettled=controller.established && controller.mode==H3C_HOLD &&
+        norm(i.v)<=i.waypointVelocityTolerance;
+    const bool yawAligned=h3cWaypointYawStep(&waypointYaw,&i,waypointTarget,yawRequested,
+        yawUpright,yawSettled,applied.waypoint_forward_x10!=0 || applied.waypoint_right_x10!=0,
+        applied.waypoint_yaw_p_x100*.01f,applied.waypoint_yaw_max_rate,applied.waypoint_heading_tolerance);
+    i.waypointTrigger=waypointOwner && ws==WP_GO &&
+        (waypointPhase==WP_ACKED || (waypointPhase==WP_YAW_ALIGN && yawAligned));
+    i.waypointAllowed=waypointOwner && (waypointPhase==WP_MOVING || i.waypointTrigger);
+
     if(c.verticalOnly && (c.uprightOnly?rMat[2][2]:fabsf(rMat[2][2])) < cosf(c.alignFull*H3C_RAD)) {invalidate();return;}
     if(!h3cStep(&controller,&c,&i)) {invalidate();return;}
     if(waypointOwner) {
         if(i.waypointTrigger && controller.waypointActive)waypointPhase=WP_MOVING;
-        else if(waypointPhase==WP_MOVING && !controller.waypointActive)waypointPhase=WP_ARRIVED;
+        else if(waypointPhase==WP_MOVING && !controller.waypointActive) {
+            waypointPhase=WP_ARRIVED;
+            memset(&waypointYaw,0,sizeof(waypointYaw));
+        }
         if(waypointPhase==WP_CAPTURE && controller.mode==H3C_HOLD && controller.established &&
             norm(i.v)<=i.waypointVelocityTolerance && norm(controller.vref)<1e-6f && norm(controller.targetAccel)<1e-6f) {
             const float f=applied.waypoint_forward_x10*.1f,r=applied.waypoint_right_x10*.1f,u=applied.waypoint_up_x10*.1f;
@@ -744,7 +786,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     }
     outputStamp=(uint32_t)now;
     // Diagnostic snapshot only: actual pilot collective vs adaptive neutral.
-    const int16_t mode=waypointOwner && (waypointPhase==WP_PENDING || waypointPhase==WP_ACKED)?6:h3cTelemetryMode(&controller);
+    const int16_t mode=waypointOwner && (waypointPhase==WP_PENDING || waypointPhase==WP_ACKED || waypointPhase==WP_YAW_ALIGN)?6:h3cTelemetryMode(&controller);
     gpsHoldTelemetryState=fabsf(i.pitch-controller.neutralPitch)<=c.deadbandZ?mode:-mode;
 }
 
@@ -797,6 +839,9 @@ float gpsHoldApplyRate(timeUs_t now,unsigned axis,float manual) {
     if(!outputAvailable(now)||(applied.vertical_only&&!boxOwner)) return manual;
     if(axis==FD_ROLL) return controller.rate[0];
     if(axis==FD_PITCH) return controller.rate[1];
+    if(axis==FD_YAW && waypointOwner && waypointYaw.active && rMat[2][2]>0 &&
+       waypointSwitch()==WP_GO && (waypointPhase==WP_YAW_ALIGN || waypointPhase==WP_MOVING))
+        return waypointYaw.rate;
     return manual;
 }
 float gpsHoldApplyCollective(timeUs_t now,float manual) {

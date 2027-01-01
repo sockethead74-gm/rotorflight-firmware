@@ -1,4 +1,4 @@
--- GPSLive v0.16a | persistent map / selectable RF2 diagnostics for EdgeTX 2.12.6
+-- GPSLive v0.17 | persistent map / selectable RF2 diagnostics for EdgeTX 2.12.6
 -- GPSLive: event-driven MSP config and captured home; no periodic polling.
 local NAME = "GPSLive"
 local loadMailbox=loadScript and loadScript("/SCRIPTS/RF2/gpsMailbox.lua")
@@ -580,7 +580,7 @@ local function dashboard(w,d)
   line(w,14,450,786,450,col.grid)
   text(w,18,459,d.lat and string.format("LAT %.6f   LON %.6f",d.lat,d.lon) or "LAT --   LON --",col.muted,455,20)
   text(w,400,459,"LIVE TELEMETRY",col.green,245,20,"center")
-  text(w,784,459,"v0.16a LIVE",col.muted,135,20,"right")
+  text(w,784,459,"v0.17 LIVE",col.muted,135,20,"right")
 end
 local function diagnostic(w,d)
   readBridgeDiagnostics(w)
@@ -593,7 +593,7 @@ local function diagnostic(w,d)
     text(w,x,y,label,col.muted,185,w.s<0.8 and 19 or 26)
     text(w,x+185,y,tostring(value),col.white,205,w.s<0.8 and 19 or 26)
   end
-  text(w,15,9,"GPSLive v0.16a - RF2 BRIDGE DEBUG",col.amber,770,35)
+  text(w,15,9,"GPSLive v0.17 - RF2 BRIDGE DEBUG",col.amber,770,35)
   text(w,15,48,g.stage or "STARTING",col.cyan,770,35)
   line(w,15,85,785,85,col.edge)
   row(15,94,"GPST raw / fresh",val(d.rawGPST).." / "..yn(d.gpstFresh))

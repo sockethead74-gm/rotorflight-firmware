@@ -24,6 +24,13 @@ int main(void) {
     migrated=gpsHoldDefaults(); c.waypoint_aux_channel=7;c.waypoint_forward_x10=123;
     memcpy(&migrated,&c,136);
     assert(migrated.waypoint_aux_channel==7 && migrated.waypoint_forward_x10==123 && migrated.waypoint_arm_min_us==1300);
+    assert(c.waypoint_auto_yaw==0 && c.waypoint_yaw_p_x100==200 && c.waypoint_yaw_max_rate==120 && c.waypoint_heading_tolerance==5);
+    c.waypoint_auto_yaw=1;assert(gpsHoldConfigValid(&c,13));c.waypoint_auto_yaw=2;assert(!gpsHoldConfigValid(&c,13));c.waypoint_auto_yaw=0;
+    c.waypoint_yaw_p_x100=0;assert(!gpsHoldConfigValid(&c,13));c.waypoint_yaw_p_x100=200;
+    c.waypoint_yaw_max_rate=501;assert(!gpsHoldConfigValid(&c,13));c.waypoint_yaw_max_rate=120;
+    c.waypoint_heading_tolerance=0;assert(!gpsHoldConfigValid(&c,13));c.waypoint_heading_tolerance=5;
+    migrated=gpsHoldDefaults();memcpy(&migrated,&c,144);
+    assert(migrated.waypoint_auto_yaw==0 && migrated.waypoint_yaw_p_x100==200 && migrated.waypoint_yaw_max_rate==120 && migrated.waypoint_heading_tolerance==5);
     c.waypoint_arm_max_us=1700;assert(!gpsHoldConfigValid(&c,13));
     c.waypoint_arm_max_us=1699;c.waypoint_aux_channel=0;c.waypoint_forward_x10=0;
     float sticks[4]={0};

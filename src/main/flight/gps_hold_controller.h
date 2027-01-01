@@ -45,6 +45,10 @@ typedef struct {
 } h3cState_t;
 // Telemetry-only state: preserve the internal trajectory mode.
 static inline int16_t h3cTelemetryMode(const h3cState_t *s) { return s->waypointActive ? 5 : (int16_t)s->mode; }
+// Waypoint outer heading loop; rate uses Rotorflight gyro sign (CW negative).
+typedef struct { bool latched,active; float heading,rate; } h3cWaypointYaw_t;
+bool h3cWaypointYawStep(h3cWaypointYaw_t *s,const h3cInput_t *i,const float target[3],
+    bool request,bool upright,bool settled,bool horizontal,float kp,float maxRate,float tolerance);
 void h3cReset(h3cState_t *s);
 bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *in);
 #ifdef USE_GPS_HOLD

@@ -1,5 +1,13 @@
 # Rotorflight GPS Hold changelog
 
+## v0.17 — 2027-01-01 — Nexus-X development build
+
+- Optional Auto Yaw in GPS Waypoint settings, default OFF; existing manual-yaw waypoint behavior retained when OFF. After GO and exact MSP target acknowledgment, hold position while an outer proportional heading loop rotates the nose toward the waypoint. Latch the absolute horizontal bearing once from the current settled position; retain current heading for vertical-only or horizontally close targets. Translation starts within heading tolerance and the same heading reference is maintained continuously while moving. No re-alignment stop during travel.
+- Default Yaw P Gain 2.0 s^-1, Max Yaw Rate 120 deg/s, Heading Tolerance 5 deg. Tolerance releases translation, not a yaw deadband. The existing Rotorflight yaw PID, tail mixer, feedforward, stop gains and compensation remain unchanged; the outer loop supplies the rate setpoint using the stock gyro sign. No new I/D gain or controller tuning changes.
+- Ordinary yaw stick is ignored while Auto Yaw owns it; existing emergency override and output validity gates retained. Arrival, GO-to-ARM, OFF, failure and disarm release yaw authority. Upright-only Auto Yaw alignment: inverted GO remains in hover without yaw authority; yaw is inhibited while not upright during travel. Existing waypoint motion controller is unchanged. Bench Test Mode still inhibits all automatic GPS outputs including yaw. Motor-isolated tests first; never fly with Bench Test Mode enabled.
+- Four new append-only PG5 settings; GH17 configuration schema 166 bytes. Updated RF2 menu versions and GPSLive labels. GPST mode 6 (WAYPOINT ARMED) covers yaw alignment, mode 5 only during translation. No new GPST bits, MSP waypoint wire change or mailbox changes; v0.16a integer precision fix retained.
+- Rock Skip explicitly deferred to v0.18. No other feature changes. Host/model/syntax tests and compilation do not establish actual transmitter appearance or flight validation.
+
 ## v0.16a — 2027-01-01 — Lua-only fix for v0.16 firmware
 
 - Fix split mailbox header decode on EdgeTX 2.12.6: its float32 division rounded 31-bit headers and corrupted sequence numbers. Use exact integer bitwise packing/extraction with the same wire format. Use exact signed-word diagnostic packing/extraction and signed coordinate decoding; no protocol, layout, state machine, timing or flight-control changes. GPSLive revision label v0.16a; configurator and HEX remain v0.16.

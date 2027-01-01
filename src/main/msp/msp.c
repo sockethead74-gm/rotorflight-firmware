@@ -1383,7 +1383,7 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
     case MSP2_GET_GPS_HOLD_CONFIG:
         sbufWriteU8(dst, 'G');
         sbufWriteU8(dst, 'H');
-        sbufWriteU8(dst, 16);
+        sbufWriteU8(dst, 17);
         sbufWriteU8(dst, gpsHoldConfig()->active);
         sbufWriteU8(dst, gpsHoldConfig()->upright_only);
         sbufWriteU8(dst, gpsHoldConfig()->vertical_only);
@@ -1460,6 +1460,10 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst,gpsHoldConfig()->waypoint_arm_min_us);
         sbufWriteU16(dst,gpsHoldConfig()->waypoint_arm_max_us);
         sbufWriteU8(dst,gpsHoldConfig()->waypoint_bench_test);
+        sbufWriteU8(dst,gpsHoldConfig()->waypoint_auto_yaw);
+        sbufWriteU16(dst,gpsHoldConfig()->waypoint_yaw_p_x100);
+        sbufWriteU16(dst,gpsHoldConfig()->waypoint_yaw_max_rate);
+        sbufWriteU16(dst,gpsHoldConfig()->waypoint_heading_tolerance);
         break;
 #endif
 
@@ -4020,8 +4024,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         break;
     }
     case MSP2_COMMIT_GPS_HOLD_CONFIG: {
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=159 ||
-            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=16)
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=166 ||
+            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=17)
             return MSP_RESULT_ERROR;
         gpsHoldConfig_t c=*gpsHoldConfig();
         c.active=sbufReadU8(src);
@@ -4098,6 +4102,10 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         c.waypoint_arm_min_us=sbufReadU16(src);
         c.waypoint_arm_max_us=sbufReadU16(src);
         c.waypoint_bench_test=sbufReadU8(src);
+        c.waypoint_auto_yaw=sbufReadU8(src);
+        c.waypoint_yaw_p_x100=sbufReadU16(src);
+        c.waypoint_yaw_max_rate=sbufReadU16(src);
+        c.waypoint_heading_tolerance=sbufReadU16(src);
         if(b.aux_channel>MAX_AUX_CHANNEL_COUNT||b.aux_min_us<900||b.aux_max_us>2100||b.aux_min_us>=b.aux_max_us||!boxDimensionsValid(b.dims))return MSP_RESULT_ERROR;
         if (!gpsHoldConfigValid(&c,MAX_AUX_CHANNEL_COUNT) || dshot>200 || arming>100 ||
             sbufBytesRemaining(src)!=0 || ARMING_FLAG(ARMED)) return MSP_RESULT_ERROR;

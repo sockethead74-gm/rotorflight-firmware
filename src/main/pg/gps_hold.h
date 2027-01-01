@@ -76,10 +76,14 @@ typedef struct {
     uint16_t reserved_v14_padding;
     uint16_t waypoint_arm_min_us, waypoint_arm_max_us;
     uint8_t waypoint_bench_test;
+    uint8_t reserved_v16_padding[3];
+    uint8_t waypoint_auto_yaw;
+    uint16_t waypoint_yaw_p_x100, waypoint_yaw_max_rate, waypoint_heading_tolerance;
 } gpsHoldConfig_t;
 _Static_assert(offsetof(gpsHoldConfig_t,drag_x_pct)==128,"PG5 v0.13 prefix");
 _Static_assert(offsetof(gpsHoldConfig_t,waypoint_arm_min_us)==136,"PG5 v0.14 prefix");
 _Static_assert(offsetof(gpsHoldConfig_t,waypoint_bench_test)==140,"PG5 v0.15 prefix");
+_Static_assert(offsetof(gpsHoldConfig_t,waypoint_auto_yaw)==144,"PG5 v0.16 prefix");
 #ifndef GPS_HOLD_CONFIG_HOST_TEST
 PG_DECLARE(gpsHoldConfig_t, gpsHoldConfig);
 #endif
@@ -98,7 +102,10 @@ static inline bool gpsHoldOverrideTriggered(const gpsHoldConfig_t *c,const float
 }
 
 static inline bool gpsHoldConfigValid(const gpsHoldConfig_t *c, unsigned maxAux) {
-    return c->active<=1 && c->waypoint_bench_test<=1 &&
+    return c->active<=1 && c->waypoint_bench_test<=1 && c->waypoint_auto_yaw<=1 &&
+        c->waypoint_yaw_p_x100>=1 && c->waypoint_yaw_p_x100<=1000 &&
+        c->waypoint_yaw_max_rate>=1 && c->waypoint_yaw_max_rate<=500 &&
+        c->waypoint_heading_tolerance>=1 && c->waypoint_heading_tolerance<=45 &&
         c->upright_only<=1 &&
         c->vertical_only<=1 &&
         c->aux_channel<=maxAux &&
@@ -254,6 +261,7 @@ static inline gpsHoldConfig_t gpsHoldDefaults(void) {
         .drag_x_pct=14,.drag_y_pct=43,.drag_z_pct=21,
         .waypoint_arm_min_us=1300,.waypoint_arm_max_us=1699,
         .waypoint_bench_test=0,
+        .waypoint_auto_yaw=0,.waypoint_yaw_p_x100=200,.waypoint_yaw_max_rate=120,.waypoint_heading_tolerance=5,
     };
 }
 

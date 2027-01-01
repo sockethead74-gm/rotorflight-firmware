@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "flight/gps_hold_controller.h"
 static h3cConfig_t config(void) {
     return (h3cConfig_t){.trackingTolerance=.3f,.kpRadial=1,.kiRadial=.2f,.kdRadial=2,.kpAxial=4,.kiAxial=.3f,.kdAxial=5.6f,
@@ -27,6 +28,53 @@ static void step(h3cState_t *s,h3cConfig_t *c,h3cInput_t *i) {
         assert(magnitude(s->targetAccel)<=fmaxf(s->accelLimit,magnitude(previous))+.005f);
     }
     assert(s->pitch>=c->pitchMin && s->pitch<=c->pitchMax);
+}
+static void yawTests(void) {
+    const float rad=.01745329251994329577f;
+    h3cConfig_t c=config();h3cInput_t i=upright();h3cState_t nav;h3cWaypointYaw_t yaw={0};
+    h3cReset(&nav);i.waypointHold=true;i.waypointAbsolute=true;
+    i.waypointSpeed=1;i.waypointPositionTolerance=.5f;i.waypointVelocityTolerance=.3f;
+    for(unsigned k=0;k<300;k++)step(&nav,&c,&i);
+    assert(nav.established&&nav.mode==H3C_HOLD);
+    const float target[3]={0,10,0};
+    memcpy(i.waypointOffset,target,sizeof(target));
+    // Unacknowledged/ARM: no yaw; inverted or unsettled cannot latch/start.
+    assert(!h3cWaypointYawStep(&yaw,&i,target,false,true,true,true,2,120,5)&&!yaw.active);
+    assert(!h3cWaypointYawStep(&yaw,&i,target,true,false,true,true,2,120,5)&&!yaw.latched&&!yaw.active);
+    assert(!h3cWaypointYawStep(&yaw,&i,target,true,true,false,true,2,120,5)&&!yaw.latched&&!yaw.active);
+    // GO and ACK: stationary turn to east; clockwise-negative gyro convention.
+    assert(!h3cWaypointYawStep(&yaw,&i,target,true,true,true,true,2,120,5));
+    assert(yaw.latched&&yaw.active&&fabsf(yaw.rate+120)<.001f);
+    unsigned k;
+    for(k=0;k<500;k++) {
+        const bool aligned=h3cWaypointYawStep(&yaw,&i,target,true,true,true,true,2,120,5);
+        i.waypointAllowed=i.waypointTrigger=aligned;
+        step(&nav,&c,&i);
+        if(aligned) {assert(nav.waypointActive&&yaw.rate<0);break;}
+        assert(!nav.waypointActive&&magnitude(nav.vref)<1e-6f&&magnitude(nav.refPosition)<1e-6f);
+        // Ideal yaw rate tracking, not a plant simulation.
+        i.yaw-=yaw.rate*rad*i.dt;
+        i.r[0][0]=cosf(i.yaw);i.r[0][1]=sinf(i.yaw);
+        i.r[1][0]=sinf(i.yaw);i.r[1][1]=-cosf(i.yaw);
+    }
+    assert(k>250&&k<350);
+    // Once started, correction continues despite heading error, without re-latching.
+    i.waypointTrigger=false;i.waypointAllowed=true;i.yaw=0;
+    i.p[0]=1;
+    assert(!h3cWaypointYawStep(&yaw,&i,target,true,true,false,true,2,120,5));
+    assert(yaw.active&&fabsf(yaw.heading-90*rad)<.001f&&yaw.rate<0);
+    step(&nav,&c,&i);assert(nav.waypointActive);
+    // Inversion inhibits yaw, arrival/cancel/manual resets it.
+    assert(!h3cWaypointYawStep(&yaw,&i,target,true,false,false,true,2,120,5)&&!yaw.active&&yaw.rate==0);
+    assert(!h3cWaypointYawStep(&yaw,&i,target,false,true,true,true,2,120,5)&&!yaw.active&&!yaw.latched);
+    // Vertical-only target retains existing heading and shortest wrapped error.
+    i=upright();i.waypointPositionTolerance=.5f;i.yaw=179*rad;
+    assert(h3cWaypointYawStep(&yaw,&i,target,true,true,true,false,2,120,5)&&yaw.active&&yaw.rate==0);
+    i.yaw=-179*rad;
+    assert(h3cWaypointYawStep(&yaw,&i,target,true,true,false,false,2,120,5));
+    assert(fabsf(yaw.rate-4)<.001f); // -2 deg shortest error => +4 deg/s gyro command
+    assert(!h3cWaypointYawStep(&yaw,&i,target,false,true,true,false,2,120,5)&&!yaw.active);
+    puts("Waypoint auto yaw: no pre-ACK/ARM output, upright gate, rate sign/limit, align-before-translation, fixed heading, wrap and release passed");
 }
 static void waypointTests(void) {
     h3cConfig_t c=config(); h3cInput_t i=upright(); h3cState_t s;
@@ -105,7 +153,7 @@ static void dragTests(void) {
 }
 int main(void) {
     dragTests();
-    waypointTests();
+    waypointTests();yawTests();
     waypointPreviewTests();
     h3cConfig_t c=config();h3cInput_t i=upright();h3cState_t s;
     h3cReset(&s);
