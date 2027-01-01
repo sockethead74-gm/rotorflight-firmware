@@ -1,9 +1,9 @@
--- GPSLive v0.14 | persistent map / selectable RF2 diagnostics for EdgeTX 2.12.6
+-- GPSLive v0.15 | persistent map / selectable RF2 diagnostics for EdgeTX 2.12.6
 -- GPSLive: event-driven MSP config and captured home; no periodic polling.
 local NAME = "GPSLive"
 local DIR = "/WIDGETS/GPSLive/voice/"
-local STATES = {[0]="OFF","ALIGN","BRAKE","POSITION HOLD","SLEW","WAYPOINT"}
-local SOUNDS = {[0]="off","align","brake","hold","slew","waypoint"}
+local STATES = {[0]="OFF","ALIGN","BRAKE","POSITION HOLD","SLEW","WAYPOINT","WAYPOINT ARMED"}
+local SOUNDS = {[0]="off","align","brake","hold","slew","waypoint","waypointarmed"}
 local pi, sin, cos, sqrt, floor, abs = math.pi, math.sin, math.cos, math.sqrt, math.floor, math.abs
 local rad = pi / 180
 local function round(x) return floor(x + 0.5) end
@@ -92,7 +92,7 @@ local function monitorAudio(w,mode,inside,now,armed,arming)
   w.audioMode,w.audioInside=mode,inside
 end
 -- RF2 owns CRSF; GPSLive reads only the validated shared-memory mailbox.
-local BRIDGE_SIG=0x47504237
+local BRIDGE_SIG=0x47504238
 local function bit(v,n) return floor(v/2^n)%2==1 end
 local function shm(i)
   if type(getShmVar)~="function" then return nil end
@@ -131,11 +131,16 @@ local function readBridge(w,d)
   if w.bridgeEpoch~=epoch then
     -- A new RF2 epoch means a new radio/bridge session; do not carry a stale
     -- takeoff reference across it. Ordinary disarm does not change the epoch.
-    w.boxDims=nil;w.boxHome=nil;w.home=nil;w.bridgeEpoch=epoch
+    w.boxDims=nil;w.boxHome=nil;w.home=nil;w.waypoint=nil;w.bridgeEpoch=epoch
   end
   local m=w.dbg.bridgeMask
   if bit(m,0) then
-    local b={left=shm(4),right=shm(5),forward=shm(6),rear=shm(7),floor=shm(8),ceiling=shm(9)}
+    local a,bp=shm(4),shm(5)
+    local b={}
+    if a and bp then
+      b={left=a%512,right=floor(a/512)%512,forward=floor(a/262144)%512,
+         rear=bp%512,floor=floor(bp/512)%1024-100,ceiling=floor(bp/524288)%512}
+    end
     if b.left and b.right and b.forward and b.rear and b.floor and b.ceiling and
       b.left>=0 and b.left<=500 and b.right>=0 and b.right<=500 and
       b.forward>=0 and b.forward<=500 and b.rear>=0 and b.rear<=500 and
@@ -184,8 +189,9 @@ local function sample(w)
   d.alt=num(w,"Alt")
   local gpst,gpstFresh=num(w,"GPST")
   d.rawGPST,d.gpstFresh=gpst,gpstFresh
-  local packed=gpst and gpst==floor(gpst) and gpst>=16384 and gpst<=17407 and gpst%8<=5
+  local packed=gpst and gpst==floor(gpst) and gpst>=16384 and gpst<=18431 and gpst%8<=6
   d.boxStatus=packed and floor(gpst/16)%64 or nil
+  d.waypointDirty=packed and bit(gpst,10) or false
   d.boxAltitude=d.alt
   d.speed=num(w,"GSpd")
   d.battery=num(w,"B%")
@@ -245,8 +251,11 @@ local function sample(w)
   end
   -- Don't let an old active GPST sample contradict a confirmed disarm.
   if d.armed==false and d.mode~=nil then d.mode,d.inside=0,nil end
+  -- Mode 6 + dirty advertises a captured target but is not yet acknowledged.
+  -- Keep audio quiet until the FC clears dirty (or directly enters traversal).
   monitorBoxAudio(w,d)
-  if d.boxStatus and d.boxStatus%4==3 then w.audioMode,w.audioInside,w.pendingVoice=nil,nil,nil else monitorAudio(w,d.mode,d.inside,now,d.armed,arming) end
+  local audioMode=d.mode==6 and d.waypointDirty and 3 or d.mode
+  if d.boxStatus and d.boxStatus%4==3 then w.audioMode,w.audioInside,w.pendingVoice=nil,nil,nil else monitorAudio(w,audioMode,d.inside,now,d.armed,arming) end
   d.boxDims=w.boxDims
   d.boxSynced=d.boxStatus~=nil and not bit(d.boxStatus,2) and w.boxDims~=nil and w.boxHome~=nil
   local home=w.home
@@ -265,6 +274,18 @@ local function sample(w)
     d.dist=sqrt(north*north+east*east)
     if d.dist>2 then d.bearing=(atan2(-east,-north)/rad)%360 end
   end
+  d.targetRight,d.targetForward=nil,nil
+  if d.armed==true and (d.mode==5 or d.mode==6) and w.dbg.bridgePresent and w.dbg.bridgeFresh and bit(w.dbg.bridgeMask,2) and home then
+    local lat,lon,alt,id=shm(6),shm(7),shm(8),shm(9)
+    if lat and lon and alt and id and id~=0 and abs(lat)<=900000000 and abs(lon)<=1800000000 then
+      local a=home.heading*rad
+      local ww=sqrt(1-0.00669437999*sin(home.lat*rad)^2)
+      local n=(lat/1e7-home.lat)*111319.49*(1-0.00669437999)/ww^3
+      local e=((lon/1e7-home.lon+180)%360-180)*111319.49*home.coslat/ww
+      d.targetRight=e*cos(a)-n*sin(a);d.targetForward=n*cos(a)+e*sin(a)
+      d.targetId=id
+    end
+  else d.targetId=nil end
   return d
 end
 local function background(w) sample(w) end
@@ -405,9 +426,10 @@ local function map(w,d)
   -- hub reaches half a division from any edge, with 20% zoom-in hysteresis.
   local step=w.mapStep or 5
   if not d.takeoff then step=5
-  elseif d.right or d.boxSynced then
+  elseif d.right or d.boxSynced or d.targetRight then
     local needed=0
     if d.right then needed=math.max(abs(d.right)/3.5,d.forward/3.5,-d.forward/.5) end
+    if d.targetRight then needed=math.max(needed,abs(d.targetRight)/3.5,d.targetForward/3.5,-d.targetForward/.5) end
     if d.boxSynced then
       local b=d.boxDims
       needed=math.max(needed,b.left/3.5,b.right/3.5,b.forward/3.5,b.rear/.75)
@@ -446,6 +468,15 @@ local function map(w,d)
     local xx=hx+d.right*scale
     local yy=hy-d.forward*scale
     line(w,hx,hy,xx,yy,col.green,DOTTED or SOLID)
+    if d.targetRight then
+      local tx,ty=hx+d.targetRight*scale,hy-d.targetForward*scale
+      line(w,xx,yy,tx,ty,col.cyan,DOTTED or SOLID)
+      line(w,tx-6,ty-6,tx+6,ty+6,col.cyan)
+      line(w,tx-6,ty+6,tx+6,ty-6,col.cyan)
+      -- Acknowledge mailbox consumption only after the target is visible.
+      if d.mode==6 and d.waypointDirty and d.targetId and d.targetId>0 and
+         type(setShmVar)=="function" and shm(9)==d.targetId then setShmVar(9,-d.targetId) end
+    end
     if d.heading then heli(w,xx,yy,d.heading-d.takeoff,1,l+1,top+1,l+ww-1,top+hh-1)
     else circle(w,xx,yy,6,col.blue) end
   else
@@ -515,6 +546,7 @@ local function dashboard(w,d)
       if d.armed==false then status="DISARMED"
       elseif d.armed==true then status="ARMED - MANUAL" end
       fill,ink=col.gray,col.white
+    elseif d.mode==6 and d.waypointDirty then status,fill,ink="WAYPOINT SYNC REQUIRED",col.darkAmber,col.amber
     elseif d.mode==2 then fill,ink=col.darkAmber,col.amber
     elseif d.mode==1 or d.mode==4 or d.mode==5 then fill,ink=col.darkBlue,col.cyan
     else fill,ink=col.darkGreen,col.green end
@@ -551,7 +583,7 @@ local function dashboard(w,d)
   line(w,14,450,786,450,col.grid)
   text(w,18,459,d.lat and string.format("LAT %.6f   LON %.6f",d.lat,d.lon) or "LAT --   LON --",col.muted,455,20)
   text(w,400,459,"LIVE TELEMETRY",col.green,245,20,"center")
-  text(w,784,459,"v0.14 LIVE",col.muted,135,20,"right")
+  text(w,784,459,"v0.15 LIVE",col.muted,135,20,"right")
 end
 local function diagnostic(w,d)
   readBridgeDiagnostics(w)
@@ -564,7 +596,7 @@ local function diagnostic(w,d)
     text(w,x,y,label,col.muted,185,w.s<0.8 and 19 or 26)
     text(w,x+185,y,tostring(value),col.white,205,w.s<0.8 and 19 or 26)
   end
-  text(w,15,9,"GPSLive v0.14 - RF2 BRIDGE DEBUG",col.amber,770,35)
+  text(w,15,9,"GPSLive v0.15 - RF2 BRIDGE DEBUG",col.amber,770,35)
   text(w,15,48,g.stage or "STARTING",col.cyan,770,35)
   line(w,15,85,785,85,col.edge)
   row(15,94,"GPST raw / fresh",val(d.rawGPST).." / "..yn(d.gpstFresh))

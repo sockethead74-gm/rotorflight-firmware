@@ -15,7 +15,7 @@ local minX = math.ceil(screenW * 0.70 / xScale)
 local maxX = math.ceil(screenW * 0.84 / xScale)
 local y = rf2.radio.yMinLimit - template.tableSpacing.header
 local fields, labels, data, original = {}, {}, {}, {}
-local page = {title="GPS Waypoint v0.14", fields=fields, labels=labels, readOnly=true, gpsHold=true}
+local page = {title="GPS Waypoint v0.15", fields=fields, labels=labels, readOnly=true, gpsHold=true}
 -- Only the GPS-specific LVGL renderer uses the fixed header.
 if isLvgl and lvgl.PAGE_BODY_HEIGHT and lvgl.SCROLL_OFF then
     page.gpsSticky = {
@@ -66,8 +66,11 @@ local function field(gi,i)
 
 end
 heading("Waypoint")
-for i,f in ipairs(api.groups[1].fields) do
-    if f.section=="Waypoint" then field(1,i) end
+local index={}
+for i,f in ipairs(api.groups[1].fields) do index[f.key]=i end
+for _,key in ipairs({"gps_waypoint_aux_channel","gps_waypoint_arm_min_us","gps_waypoint_arm_max_us","gps_waypoint_aux_min_us","gps_waypoint_aux_max_us",
+    "gps_waypoint_forward_x10","gps_waypoint_right_x10","gps_waypoint_up_x10","gps_waypoint_velocity_x10","gps_waypoint_position_tolerance_cm","gps_waypoint_velocity_tolerance_x10"}) do
+    field(1,index[key])
 end
 local generation, busy = 0, false
 local function finish(msg, ok)
@@ -87,7 +90,7 @@ function page:read()
     local function fail()
         if token~=generation then return end
         for _,group in ipairs(data) do for _,d in ipairs(group) do d.value=nil end end
-        finish("Need GPS Hold v0.14 / link",false)
+        finish("Need GPS Hold v0.15 / link",false)
     end
     local function nextGroup(gi)
         if token~=generation then return end

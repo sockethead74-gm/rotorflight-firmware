@@ -17,7 +17,7 @@ typedef struct {
     bool request,valid;
     float appliedPitch,rpm;
     bool captureSampleValid;
-    bool waypointTrigger, waypointAllowed;
+    bool waypointTrigger, waypointAllowed, waypointAbsolute, waypointHold;
     float waypointOffset[3], waypointSpeed, waypointPositionTolerance, waypointVelocityTolerance;
 } h3cInput_t;
 enum {
@@ -58,6 +58,9 @@ int16_t gpsBoxAltitude(timeUs_t now);
 bool gpsBoxAck(boxDimensions_t dims);
 void gpsBoxResetReference(void);
 bool gpsBoxHome(timeUs_t now,int32_t *lat,int32_t *lon,uint16_t *heading);
+bool gpsWaypointSnapshot(timeUs_t now, uint32_t *id, int32_t out[3]);
+bool gpsWaypointAck(timeUs_t now, uint32_t id, const int32_t data[3]);
+bool gpsWaypointSyncRequired(timeUs_t now);
 
 float gpsHoldApplyRate(timeUs_t now,unsigned axis,float manual);
 float gpsHoldApplyCollective(timeUs_t now,float manual);

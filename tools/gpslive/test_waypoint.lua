@@ -1,4 +1,4 @@
--- Actual v0.14 widget, focused packed mode/voice test.
+-- Actual v0.15 widget, focused packed mode/voice test.
 BOOL=1
 local now=0
 local values={ARM=1,GPST=16384+48*16+3+8}
@@ -24,4 +24,4 @@ sample(11,48);assert(w.model.mode==3 and voices[#voices]:match("hold%.wav$"))
 sample(13,48);sample(0,48);assert(w.model.mode==0 and voices[#voices]:match("off%.wav$"))
 sample(13,48,0);assert(w.model.mode==0)
 widget.update(w,{Debug=1}); assert(w.debugMode);widget.update(w,{Debug=0});assert(not w.debugMode)
-print("v0.14 waypoint packed telemetry and voice transitions PASS")
+print("v0.15 waypoint packed telemetry and voice transitions PASS")

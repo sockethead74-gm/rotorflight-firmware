@@ -1373,10 +1373,17 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU32(dst,(uint32_t)lat);sbufWriteU32(dst,(uint32_t)lon);sbufWriteU16(dst,hdg);
         break;
     }
+    case MSP2_GET_GPS_WAYPOINT: {
+        uint32_t id;int32_t data[3];
+        if(!gpsWaypointSnapshot(micros(),&id,data))return false;
+        sbufWriteU32(dst,id);
+        for(unsigned j=0;j<3;j++)sbufWriteU32(dst,(uint32_t)data[j]);
+        break;
+    }
     case MSP2_GET_GPS_HOLD_CONFIG:
         sbufWriteU8(dst, 'G');
         sbufWriteU8(dst, 'H');
-        sbufWriteU8(dst, 14);
+        sbufWriteU8(dst, 15);
         sbufWriteU8(dst, gpsHoldConfig()->active);
         sbufWriteU8(dst, gpsHoldConfig()->upright_only);
         sbufWriteU8(dst, gpsHoldConfig()->vertical_only);
@@ -1450,6 +1457,8 @@ static bool mspProcessOutCommand(int16_t cmdMSP, sbuf_t *dst)
         sbufWriteU16(dst,gpsHoldConfig()->drag_x_pct);
         sbufWriteU16(dst,gpsHoldConfig()->drag_y_pct);
         sbufWriteU16(dst,gpsHoldConfig()->drag_z_pct);
+        sbufWriteU16(dst,gpsHoldConfig()->waypoint_arm_min_us);
+        sbufWriteU16(dst,gpsHoldConfig()->waypoint_arm_max_us);
         break;
 #endif
 
@@ -4002,9 +4011,16 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         if(!gpsBoxAck(d))return MSP_RESULT_ERROR;
         break;
     }
+    case MSP2_ACK_GPS_WAYPOINT: {
+        if(sbufBytesRemaining(src)!=16)return MSP_RESULT_ERROR;
+        const uint32_t id=sbufReadU32(src);
+        int32_t data[3];for(unsigned j=0;j<3;j++)data[j]=(int32_t)sbufReadU32(src);
+        if(!gpsWaypointAck(micros(),id,data))return MSP_RESULT_ERROR;
+        break;
+    }
     case MSP2_COMMIT_GPS_HOLD_CONFIG: {
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=154 ||
-            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=14)
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src)!=158 ||
+            sbufReadU8(src)!='G' || sbufReadU8(src)!='H' || sbufReadU8(src)!=15)
             return MSP_RESULT_ERROR;
         gpsHoldConfig_t c=*gpsHoldConfig();
         c.active=sbufReadU8(src);
@@ -4078,6 +4094,8 @@ static mspResult_e mspCommonProcessInCommand(mspDescriptor_t srcDesc, int16_t cm
         c.drag_x_pct=sbufReadU16(src);
         c.drag_y_pct=sbufReadU16(src);
         c.drag_z_pct=sbufReadU16(src);
+        c.waypoint_arm_min_us=sbufReadU16(src);
+        c.waypoint_arm_max_us=sbufReadU16(src);
         if(b.aux_channel>MAX_AUX_CHANNEL_COUNT||b.aux_min_us<900||b.aux_max_us>2100||b.aux_min_us>=b.aux_max_us||!boxDimensionsValid(b.dims))return MSP_RESULT_ERROR;
         if (!gpsHoldConfigValid(&c,MAX_AUX_CHANNEL_COUNT) || dshot>200 || arming>100 ||
             sbufBytesRemaining(src)!=0 || ARMING_FLAG(ARMED)) return MSP_RESULT_ERROR;

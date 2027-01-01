@@ -73,8 +73,11 @@ typedef struct {
     uint16_t waypoint_velocity_tolerance_x10;
     uint16_t reserved_v13_padding; // preserve the full 128-byte PG5 prefix
     uint16_t drag_x_pct, drag_y_pct, drag_z_pct; // percent of weight at 20 m/s
+    uint16_t reserved_v14_padding;
+    uint16_t waypoint_arm_min_us, waypoint_arm_max_us;
 } gpsHoldConfig_t;
 _Static_assert(offsetof(gpsHoldConfig_t,drag_x_pct)==128,"PG5 v0.13 prefix");
+_Static_assert(offsetof(gpsHoldConfig_t,waypoint_arm_min_us)==136,"PG5 v0.14 prefix");
 #ifndef GPS_HOLD_CONFIG_HOST_TEST
 PG_DECLARE(gpsHoldConfig_t, gpsHoldConfig);
 #endif
@@ -168,6 +171,9 @@ static inline bool gpsHoldConfigValid(const gpsHoldConfig_t *c, unsigned maxAux)
         c->waypoint_aux_min_us>=900 && c->waypoint_aux_min_us<=2100 &&
         c->waypoint_aux_max_us>=900 && c->waypoint_aux_max_us<=2100 &&
         c->waypoint_aux_min_us<c->waypoint_aux_max_us &&
+        c->waypoint_arm_min_us>=900 && c->waypoint_arm_max_us<=2100 &&
+        c->waypoint_arm_min_us<c->waypoint_arm_max_us &&
+        (!c->waypoint_aux_channel || c->waypoint_arm_max_us<c->waypoint_aux_min_us || c->waypoint_aux_max_us<c->waypoint_arm_min_us) &&
         c->waypoint_forward_x10>=-5000 && c->waypoint_forward_x10<=5000 &&
         c->waypoint_right_x10>=-5000 && c->waypoint_right_x10<=5000 &&
         c->waypoint_up_x10>=-5000 && c->waypoint_up_x10<=5000 &&
@@ -244,6 +250,7 @@ static inline gpsHoldConfig_t gpsHoldDefaults(void) {
         .waypoint_position_tolerance_cm=50,
         .waypoint_velocity_tolerance_x10=3,
         .drag_x_pct=14,.drag_y_pct=43,.drag_z_pct=21,
+        .waypoint_arm_min_us=1300,.waypoint_arm_max_us=1699,
     };
 }
 

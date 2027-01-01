@@ -65,6 +65,7 @@
 // 1 - Tasks late in last second
 // 2 - Total lateness in last second in 10ths us
 // 3 - Total tasks run in last second
+// 4 - Maximum real-time load (0.1% units)
 
 extern task_t tasks[];
 
@@ -547,6 +548,7 @@ FAST_CODE void scheduler(void)
 #if defined(USE_LATE_TASK_STATISTICS)
             // % CPU busy
             DEBUG_SET(DEBUG_TIMING_ACCURACY, 0, averageCPULoad);
+            DEBUG_SET(DEBUG_TIMING_ACCURACY, 4, getMaxRealTimeLoad());
 
             if (cmpTimeCycles(nextTimingCycles, nowCycles) < 0) {
                 nextTimingCycles += clockMicrosToCycles(1000000);

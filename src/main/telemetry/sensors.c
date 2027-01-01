@@ -350,7 +350,7 @@ int telemetrySensorValue(sensor_id_e id)
         case TELEM_GPS_HOLD_STATE:
             {
                 const timeUs_t now = micros();
-                return gpsHoldPackTelemetry(gpsHoldTelemetryValue(now), gpsBoxStatus(now));
+                return gpsHoldPackTelemetry(gpsHoldTelemetryValue(now), gpsBoxStatus(now)) | (gpsWaypointSyncRequired(now)?0x0400:0);
             }
 #endif
 

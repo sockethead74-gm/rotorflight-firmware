@@ -225,11 +225,14 @@ static bool waypointGoal(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,
     if(!i->waypointAllowed) {s->waypointActive=false;s->waypointBraking=false;return false;}
     if(i->waypointTrigger && !s->waypointActive && s->established && s->mode==H3C_HOLD &&
        norm(i->v)<=i->waypointVelocityTolerance && i->waypointSpeed>0 && !c->verticalOnly &&
-       finiteVec(i->waypointOffset) && norm(i->waypointOffset)>1e-5f) {
+       finiteVec(i->waypointOffset) && (i->waypointAbsolute || norm(i->waypointOffset)>1e-5f)) {
+        if(i->waypointAbsolute) memcpy(s->waypointTarget,i->waypointOffset,sizeof(s->waypointTarget));
+        else {
         const float co=cosf(i->yaw),sn=sinf(i->yaw);
         s->waypointTarget[0]=i->p[0]+i->waypointOffset[0]*co-i->waypointOffset[1]*sn;
         s->waypointTarget[1]=i->p[1]+i->waypointOffset[0]*sn+i->waypointOffset[1]*co;
         s->waypointTarget[2]=i->p[2]+i->waypointOffset[2];
+        }
         s->waypointActive=true;s->waypointBraking=false;
     }
     if(!s->waypointActive)return false;
@@ -301,6 +304,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
         if(!s->neutralReady && fabsf(i->pitch-s->neutralPitch)<=c->deadbandZ) s->neutralReady=true;
         if(!s->neutralReady) pilotV[2]=0;
     }
+    if(i->waypointHold) memset(pilotV,0,sizeof(pilotV));
     float goal[3]={0};
     const bool aligning=s->mode==H3C_ALIGN;
     const bool waypoint=waypointGoal(s,c,i,goal);
@@ -467,7 +471,13 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
 static h3cState_t controller;
 static gpsHoldConfig_t applied;
 static bool configured, ready, haveTick;
-static bool overrideLatched, waypointWasOff;
+static bool overrideLatched, waypointOwner, waypointReady, waypointOverride;
+typedef enum { WP_INVALID, WP_OFF, WP_ARM, WP_GO } waypointSwitch_e;
+typedef enum { WP_CAPTURE, WP_PENDING, WP_ACKED, WP_MOVING, WP_ARRIVED } waypointPhase_e;
+static waypointPhase_e waypointPhase;
+static uint32_t waypointId;
+static int32_t waypointWire[3];
+static float waypointTarget[3];
 static uint32_t lastTick, outputStamp;
 static int16_t gpsHoldTelemetryState;
 static boxMode_t box;
@@ -529,12 +539,20 @@ static bool emergencyOverride(void) {
                            getRcDeflection(FD_YAW),getRcDeflection(FD_COLL)};
     return gpsHoldOverrideTriggered(&applied,sticks);
 }
-static holdAuxState_e waypointSwitch(void) {
-    if(!applied.waypoint_aux_channel)return HOLD_AUX_INVALID;
-    return holdAuxState(applied.waypoint_aux_channel,applied.waypoint_aux_min_us,applied.waypoint_aux_max_us,
-        CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,
-        rxIsReceivingSignal()&&rxAreFlightChannelsValid());
+static waypointSwitch_e waypointSwitch(void) {
+    if(!applied.waypoint_aux_channel)return WP_OFF;
+    if(applied.waypoint_arm_min_us>=applied.waypoint_arm_max_us ||
+       applied.waypoint_aux_min_us>=applied.waypoint_aux_max_us ||
+       !(applied.waypoint_arm_max_us<applied.waypoint_aux_min_us || applied.waypoint_aux_max_us<applied.waypoint_arm_min_us))return WP_INVALID;
+    const bool rxOK=rxIsReceivingSignal()&&rxAreFlightChannelsValid();
+    const holdAuxState_e a=holdAuxState(applied.waypoint_aux_channel,applied.waypoint_arm_min_us,applied.waypoint_arm_max_us,
+        CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,rxOK);
+    const holdAuxState_e g=holdAuxState(applied.waypoint_aux_channel,applied.waypoint_aux_min_us,applied.waypoint_aux_max_us,
+        CONTROL_CHANNEL_COUNT,MAX_AUX_CHANNEL_COUNT,rxRuntimeState.channelCount,rcInput,rxOK);
+    if(a==HOLD_AUX_INVALID || g==HOLD_AUX_INVALID)return WP_INVALID;
+    return a==HOLD_AUX_ON?WP_ARM:g==HOLD_AUX_ON?WP_GO:WP_OFF;
 }
+static bool waypointSelected(waypointSwitch_e ws) {return ws==WP_ARM || ws==WP_GO;}
 static bool noConflict(void) {
     return !failsafeIsActive() && getRescueState()==RESCUE_STATE_OFF &&
         !FLIGHT_MODE(FAILSAFE_MODE|RESCUE_MODE|GPS_RESCUE_MODE) &&
@@ -556,7 +574,9 @@ static void invalidate(void) {
         // Internal output/timing failure during automatic recovery: no silent reacquisition.
         box.cycleRequired=true;box.state=BOX_OFF;box.unavailable=true;box.recoveryRequested=false;
     }
-    h3cReset(&controller); boxOwner=false; ready=false; haveTick=false; waypointWasOff=false; gpsHoldTelemetryState=0;
+    h3cReset(&controller); boxOwner=false; ready=false; haveTick=false;
+    if(waypointOwner)waypointReady=false;
+    waypointOwner=false;waypointPhase=WP_CAPTURE;gpsHoldTelemetryState=0;
 }
 void gpsHoldControllerUpdate(timeUs_t now) {
     if(!ARMING_FLAG(ARMED)) {
@@ -586,16 +606,28 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     if(sw==HOLD_AUX_OFF) overrideLatched=false;
     if(sw==HOLD_AUX_ON && emergencyOverride()) overrideLatched=true;
     if(sw==HOLD_AUX_ON && overrideLatched) {invalidate();return;}
-    const bool boxRequested=box.recoveryRequested&&hs!=HOLD_AUX_ON;
-    if(boxOwner!=boxRequested) {h3cReset(&controller);haveTick=false;boxOwner=boxRequested;}
+    const waypointSwitch_e ws=waypointSwitch();
     const bool eligible=noConflict() && estimateOK(now) && (!gpsHoldFlightAuthority() || powered(now));
-    if((sw!=HOLD_AUX_ON && !boxRequested) || !eligible) {
+    const bool wpEligible=eligible && full && gpsHoldFlightAuthority() && powered(now) && !applied.vertical_only;
+    if(ws==WP_OFF){waypointOverride=false;waypointReady=wpEligible;}
+    else if(waypointSelected(ws) && emergencyOverride()){waypointOverride=true;waypointReady=false;}
+    else if(ws==WP_INVALID || !wpEligible)waypointReady=false;
+    // Cross-mode arbitration deliberately deferred. Existing regular HOLD/BOX paths
+    // remain unchanged; standalone waypoint is tested with their switches off.
+    const bool wpRequested=waypointSelected(ws) && waypointReady && !waypointOverride && wpEligible &&
+        sw!=HOLD_AUX_ON && bs!=HOLD_AUX_ON;
+    const bool boxRequested=box.recoveryRequested&&hs!=HOLD_AUX_ON;
+    if(waypointOwner && !wpRequested) {invalidate();if(ws==WP_OFF)waypointReady=wpEligible;}
+    if(boxOwner!=boxRequested || waypointOwner!=wpRequested) {
+        h3cReset(&controller);haveTick=false;boxOwner=boxRequested;waypointOwner=wpRequested;waypointPhase=WP_CAPTURE;
+    }
+    if((sw!=HOLD_AUX_ON && !boxRequested && !wpRequested) || !eligible) {
         invalidate();
         if(sw==HOLD_AUX_OFF && eligible) ready=true;
         return;
     }
     if(sw==HOLD_AUX_OFF && eligible)ready=true;
-    if(!ready && !boxRequested) return;
+    if(!ready && !boxRequested && !wpRequested) return;
     gpsHoldState_t e;
     if(!gpsHoldGetEstimate(now,&e)) {invalidate();return;}
     if(haveTick && e.tick==lastTick) return;
@@ -647,28 +679,49 @@ void gpsHoldControllerUpdate(timeUs_t now) {
         i.r[0][j]=co*n-sn*east;i.r[1][j]=sn*n+co*east;i.r[2][j]=rMat[2][j];
     }
     i.yaw=atan2f(i.r[1][0],i.r[0][0]);
-    const holdAuxState_e ws=waypointSwitch();
-    i.waypointAllowed=!boxRequested && bs!=HOLD_AUX_ON && sw==HOLD_AUX_ON &&
-        !c.verticalOnly && gpsHoldFlightAuthority() && powered(now);
-    // A fresh OFF/ON transition must be observed after normal HOLD is established.
-    i.waypointTrigger=i.waypointAllowed && waypointWasOff && ws==HOLD_AUX_ON;
-    if(!i.waypointAllowed || ws==HOLD_AUX_INVALID || ws==HOLD_AUX_ON)waypointWasOff=false;
-    else if(ws==HOLD_AUX_OFF && controller.mode==H3C_HOLD && controller.established)waypointWasOff=true;
-    i.waypointOffset[0]=applied.waypoint_forward_x10*.1f;
-    i.waypointOffset[1]=applied.waypoint_right_x10*.1f;
-    i.waypointOffset[2]=applied.waypoint_up_x10*.1f;
+    i.waypointHold=waypointOwner;
+    i.waypointAbsolute=true;
+    if(waypointOwner && ws==WP_ARM && (waypointPhase==WP_MOVING || waypointPhase==WP_ARRIVED)) {
+        waypointPhase=WP_CAPTURE;
+        controller.waypointActive=false;controller.waypointBraking=false;
+        // Retain continuous reference velocity/acceleration; existing trajectory
+        // decelerates to hover with the zero pilot reference.
+    }
+    i.waypointAllowed=waypointOwner && (waypointPhase==WP_MOVING || (waypointPhase==WP_ACKED && ws==WP_GO));
+    i.waypointTrigger=waypointOwner && waypointPhase==WP_ACKED && ws==WP_GO;
+    memcpy(i.waypointOffset,waypointTarget,sizeof(waypointTarget));
     i.waypointSpeed=applied.waypoint_velocity_x10*.1f;
     i.waypointPositionTolerance=applied.waypoint_position_tolerance_cm*.01f;
     i.waypointVelocityTolerance=applied.waypoint_velocity_tolerance_x10*.1f;
     if(c.verticalOnly && (c.uprightOnly?rMat[2][2]:fabsf(rMat[2][2])) < cosf(c.alignFull*H3C_RAD)) {invalidate();return;}
     if(!h3cStep(&controller,&c,&i)) {invalidate();return;}
+    if(waypointOwner) {
+        if(i.waypointTrigger && controller.waypointActive)waypointPhase=WP_MOVING;
+        else if(waypointPhase==WP_MOVING && !controller.waypointActive)waypointPhase=WP_ARRIVED;
+        if(waypointPhase==WP_CAPTURE && controller.mode==H3C_HOLD && controller.established &&
+            norm(i.v)<=i.waypointVelocityTolerance && norm(controller.vref)<1e-6f && norm(controller.targetAccel)<1e-6f) {
+            const float f=applied.waypoint_forward_x10*.1f,r=applied.waypoint_right_x10*.1f,u=applied.waypoint_up_x10*.1f;
+            if(f!=0 || r!=0 || u!=0) {
+                const float co=cosf(i.yaw),sn=sinf(i.yaw);
+                waypointTarget[0]=i.p[0]+f*co-r*sn;
+                waypointTarget[1]=i.p[1]+f*sn+r*co;
+                waypointTarget[2]=i.p[2]+u;
+                if(gpsHoldOriginToLatLon(waypointTarget,&waypointWire[0],&waypointWire[1])) {
+                    waypointWire[2]=(int32_t)lrintf(clamp(waypointTarget[2]*100,-2000000000.0f,2000000000.0f));
+                    waypointId=(waypointId%2147483646U)+1U;
+                    waypointPhase=WP_PENDING;
+                }
+            }
+        }
+    }
     outputStamp=(uint32_t)now;
     // Diagnostic snapshot only: actual pilot collective vs adaptive neutral.
-    const int16_t mode=h3cTelemetryMode(&controller);
+    const int16_t mode=waypointOwner && (waypointPhase==WP_PENDING || waypointPhase==WP_ACKED)?6:h3cTelemetryMode(&controller);
     gpsHoldTelemetryState=fabsf(i.pitch-controller.neutralPitch)<=c.deadbandZ?mode:-mode;
 }
 
 static bool requestStillValid(timeUs_t now) {
+    if(waypointOwner)return waypointSelected(waypointSwitch()) && !waypointOverride && !emergencyOverride() && fullEstimate(now);
     if(boxOwner)return boxSwitch()==HOLD_AUX_ON && switchState()!=HOLD_AUX_ON &&
         box.recoveryRequested && fullEstimate(now);
     return switchState()==HOLD_AUX_ON && !overrideLatched && !emergencyOverride();
@@ -681,8 +734,20 @@ int16_t gpsHoldTelemetryValue(timeUs_t now) {
         (applied.vertical_only && (controller.sign*rMat[2][2])<cosf(applied.align_collective_start_deg*H3C_RAD))) return 0;
     return gpsHoldTelemetryState;
 }
+bool gpsWaypointSyncRequired(timeUs_t now) {
+    return waypointOwner && waypointPhase==WP_PENDING && gpsHoldTelemetryValue(now)!=0;
+}
+bool gpsWaypointSnapshot(timeUs_t now,uint32_t *id,int32_t out[3]) {
+    if(!gpsWaypointSyncRequired(now))return false;
+    *id=waypointId;memcpy(out,waypointWire,sizeof(waypointWire));return true;
+}
+bool gpsWaypointAck(timeUs_t now,uint32_t id,const int32_t data[3]) {
+    if(!gpsWaypointSyncRequired(now) || id!=waypointId || memcmp(data,waypointWire,sizeof(waypointWire)))return false;
+    waypointPhase=WP_ACKED;return true;
+}
 static bool outputAvailable(timeUs_t now) {
     if(!gpsHoldFlightAuthority()||!configured||!controller.valid) return false;
+    if(waypointOwner && emergencyOverride()) {waypointOverride=true;waypointReady=false;invalidate();return false;}
     if(!boxOwner && switchState()==HOLD_AUX_ON && emergencyOverride()) {
         overrideLatched=true;invalidate();return false;
     }

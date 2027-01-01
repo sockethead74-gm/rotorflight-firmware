@@ -50,6 +50,35 @@ static void waypointTests(void) {
     assert(!s.waypointActive && fabsf(s.refPosition[0]+1)<.001f && fabsf(s.refPosition[1]-3)<.001f && fabsf(s.refPosition[2]-2)<.001f);
     i.cyclic[0]=0;i.pitch=5;step(&s,&c,&i);assert(!s.waypointActive && s.mode==H3C_HOLD);
 }
+static void waypointPreviewTests(void) {
+    h3cConfig_t c=config(); h3cInput_t i=upright(); h3cState_t s;
+    h3cReset(&s);
+    i.waypointHold=true;i.waypointAbsolute=true;i.waypointSpeed=1;
+    i.waypointPositionTolerance=.5f;i.waypointVelocityTolerance=.3f;
+    i.cyclic[0]=.5f;i.pitch=9;
+    for(unsigned k=0;k<300;k++)step(&s,&c,&i);
+    assert(s.mode==H3C_HOLD && magnitude(s.refPosition)<.001f);
+    i.waypointOffset[0]=4;i.waypointOffset[1]=1;i.waypointOffset[2]=2;
+    i.yaw=1.57f;
+    for(unsigned k=0;k<100;k++)step(&s,&c,&i);
+    assert(!s.waypointActive && s.mode==H3C_HOLD); // pending ACK
+    i.waypointAllowed=true;i.waypointTrigger=true;step(&s,&c,&i);i.waypointTrigger=false;
+    assert(s.waypointActive && s.waypointTarget[0]==4 && s.waypointTarget[1]==1 && s.waypointTarget[2]==2);
+    for(unsigned k=0;k<300;k++){
+        for(unsigned j=0;j<3;j++){i.p[j]=s.refPosition[j];i.v[j]=s.vref[j];}
+        step(&s,&c,&i);
+    }
+    i.waypointAllowed=false;
+    for(unsigned k=0;k<3000;k++){
+        for(unsigned j=0;j<3;j++){i.p[j]=s.refPosition[j];i.v[j]=s.vref[j];}
+        step(&s,&c,&i);if(s.mode==H3C_HOLD)break;
+    }
+    assert(!s.waypointActive && s.mode==H3C_HOLD && magnitude(s.vref)<.001f);
+    i.waypointOffset[0]=i.p[0]+3;i.waypointOffset[1]=i.p[1];i.waypointOffset[2]=i.p[2];
+    i.waypointAllowed=true;i.waypointTrigger=true;step(&s,&c,&i);i.waypointTrigger=false;
+    assert(s.waypointActive && s.waypointTarget[0]==i.waypointOffset[0]);
+    puts("standalone waypoint latched absolute target, pending hold and continuous cancellation PASS");
+}
 static void dragTests(void) {
     h3cConfig_t on=config(),off=config();
     on.dragPct[0]=14;on.dragPct[1]=43;on.dragPct[2]=21;
@@ -77,6 +106,7 @@ static void dragTests(void) {
 int main(void) {
     dragTests();
     waypointTests();
+    waypointPreviewTests();
     h3cConfig_t c=config();h3cInput_t i=upright();h3cState_t s;
     h3cReset(&s);
     // Zero speed: limit floor is not an acceleration demand.
