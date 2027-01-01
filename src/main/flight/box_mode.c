@@ -53,6 +53,16 @@ void boxInvalidateReference(boxMode_t *s) {
     s->refValid=false;s->state=BOX_OFF;s->cycleRequired=true;
     s->unavailable=true;s->recoveryRequested=false;s->recoveryAuthorized=false;
 }
+// First-order estimate only; not a guaranteed stopping-distance bound.
+// The other five faces retain their reactive crossing conditions.
+float boxPredictFloorDistance(float upwardVelocity, float uprightCosTilt, float brakingAccel, float angularRateDeg) {
+    if(!isfinite(upwardVelocity) || !isfinite(uprightCosTilt) || !isfinite(brakingAccel) ||
+        !isfinite(angularRateDeg) || upwardVelocity>=0 || brakingAccel<=0 || angularRateDeg<=0) return 0;
+    const float vd=-upwardVelocity;
+    const float angle=acosf(fmaxf(-1.0f,fminf(1.0f,uprightCosTilt)));
+    const float distance=vd*vd/(2.0f*brakingAccel)+vd*angle/(angularRateDeg*0.01745329251994329577f);
+    return isfinite(distance) ? distance : 0;
+}
 void boxUpdate(boxMode_t *s,const boxInput_t *i) {
     const bool valid=i->valid && finite3(i->p);
     // First healthy observed disarmed-to-armed edge. No late in-flight capture.
@@ -104,11 +114,13 @@ void boxUpdate(boxMode_t *s,const boxInput_t *i) {
     }
     if (s->state==BOX_OFF) s->state=BOX_WAIT;
     if (s->state==BOX_WAIT && inside(s,local)) s->state=BOX_ACTIVE;
-    else if (s->state==BOX_ACTIVE && !inside(s,local)) {
+    else if (s->state==BOX_ACTIVE && (!inside(s,local) ||
+        (i->powered && isfinite(i->predictedFloorDistance) && i->predictedFloorDistance>0 &&
+         local[2]-(float)s->dimensions.floor<=i->predictedFloorDistance))) {
         s->state=BOX_VIOLATED;s->recoveryAuthorized=i->powered;
         s->recoveryRequested=i->powered;
     }
 }
 uint8_t boxStatus(const boxMode_t *s) {
-    return (uint8_t)(s->state|(s->dataDirty?4:0)|(s->unavailable?8:0)|(s->refValid?16:0));
+    return (uint8_t)((s->unavailable?BOX_UNAVAILABLE:s->state)|(s->dataDirty?8:0)|(s->refValid?16:0));
 }

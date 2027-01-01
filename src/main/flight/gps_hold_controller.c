@@ -533,7 +533,7 @@ static bool fullEstimate(timeUs_t now) {
     return (gpsHoldEstimateFlags(now)&flags)==flags;
 }
 uint8_t gpsBoxStatus(timeUs_t now) {
-    if(!boxInitialized)return 4;
+    if(!boxInitialized)return 8;
     uint8_t status=boxStatus(&box);
     if(!ARMING_FLAG(ARMED)|| (homeWindow&&(uint32_t)(now-homeArmStamp)<5000000U&&getHeadSpeedf()<500))status|=32;
     return status;
@@ -618,7 +618,12 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     boxInput_t bi={.armed=armed,.selected=bs==HOLD_AUX_ON,.switchValid=bs!=HOLD_AUX_INVALID,
         .regularHoldSelected=hs==HOLD_AUX_ON,.valid=full,.powered=powered(now),.noConflict=noConflict(),
         .flightAuthority=gpsHoldFlightAuthority() && boxConfigOK() && !applied.vertical_only};
-    if(full)memcpy(bi.p,be.p,sizeof(bi.p));
+    if(full) {
+        memcpy(bi.p,be.p,sizeof(bi.p));
+        // Conventional Box recovery retains its upright orientation and full-stop latch.
+        bi.predictedFloorDistance=boxPredictFloorDistance(be.v[2],rMat[2][2],
+            applied.braking_accel_max_x10*.1f,applied.max_angular_rate_x10*.1f);
+    }
     bi.headingRad=atan2f(-rMat[1][0],rMat[0][0])+applied.declination_deg*H3C_RAD;
     boxUpdate(&box,&bi);
 
@@ -786,7 +791,8 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     }
     outputStamp=(uint32_t)now;
     // Diagnostic snapshot only: actual pilot collective vs adaptive neutral.
-    const int16_t mode=waypointOwner && (waypointPhase==WP_PENDING || waypointPhase==WP_ACKED || waypointPhase==WP_YAW_ALIGN)?6:h3cTelemetryMode(&controller);
+    const int16_t mode=waypointOwner && waypointPhase==WP_PENDING?7:
+        waypointOwner && (waypointPhase==WP_ACKED || waypointPhase==WP_YAW_ALIGN)?6:h3cTelemetryMode(&controller);
     gpsHoldTelemetryState=fabsf(i.pitch-controller.neutralPitch)<=c.deadbandZ?mode:-mode;
 }
 
@@ -802,13 +808,17 @@ int16_t gpsHoldTelemetryValue(timeUs_t now) {
             waypointOwner && (waypointPhase==WP_PENDING || waypointPhase==WP_ACKED) &&
             (uint32_t)now-outputStamp<=30000U && waypointSelected(waypointSwitch()) &&
             switchState()!=HOLD_AUX_ON && boxSwitch()!=HOLD_AUX_ON &&
-            fullEstimate(now) && noConflict() ? 6 : 0;
+            fullEstimate(now) && noConflict() ? (waypointPhase==WP_PENDING?7:6) : 0;
     }
     // Match output authority checks without calling outputAvailable(), which can invalidate the controller.
     if(!configured || !gpsHoldFlightAuthority() || !controller.valid ||
         (uint32_t)now-outputStamp>30000U || !requestStillValid(now) ||
         !powered(now) || !noConflict() || !estimateOK(now) ||
         (applied.vertical_only && (controller.sign*rMat[2][2])<cosf(applied.align_collective_start_deg*H3C_RAD))) return 0;
+    if(waypointOwner && (waypointPhase==WP_PENDING || waypointPhase==WP_ACKED || waypointPhase==WP_YAW_ALIGN)) {
+        const int16_t mode=waypointPhase==WP_PENDING?7:6;
+        return gpsHoldTelemetryState<0?-mode:mode;
+    }
     return gpsHoldTelemetryState;
 }
 bool gpsWaypointSyncRequired(timeUs_t now) {

@@ -1,4 +1,4 @@
--- Rotorflight RF2 custom telemetry decoder, with GPSLive v0.17 MSP mailbox.
+-- Rotorflight RF2 custom telemetry decoder, with GPSLive v0.18 MSP mailbox.
 -- Based on Rotorflight/rotorflight-lua-scripts rf2tlm.lua (GPL-3.0).
 -- The decoder is the sole CRSF FIFO consumer during normal background operation.
 local RFSensors = ...
@@ -21,7 +21,7 @@ local mask=0
 local arm,armTime,armedAt,status,statusTime,lastDirty,ref,lastRef
 local pending,seq,wasForeground=nil,0,false
 local retryAt={box=0,home=0,ack=0,wp=0}
-local wpMode,wpDirty,wpPayload,wpId
+local wpMode,wpPayload,wpId
 local boxFetchedForDirty=false
 local boxPayload=nil
 local TIMEOUT_MS,RETRY_MS=500,300
@@ -57,7 +57,7 @@ local function resetLink()
     arm,armTime,armedAt,status,statusTime,lastDirty,ref,lastRef=nil,nil,nil,nil,nil,nil,nil,nil
     pending=nil;wasForeground=false;boxPayload=nil;boxFetchedForDirty=false
     retryAt.box,retryAt.home,retryAt.ack=0,0,0
-    wpMode,wpDirty,wpPayload,wpId=nil,nil,nil,nil;retryAt.wp=0
+    wpMode,wpPayload,wpId=nil,nil,nil;retryAt.wp=0
     publishMask(0);dims,home,wp,consumed,widgetHeartbeat=nil,nil,nil,nil,nil
     news={dims=true,home=true,wp=true};lastStatus=0;diagnostic(0)
 end
@@ -73,16 +73,19 @@ local function observe(sid,val,t)
         end
         arm=a;armTime=t
     elseif sid==0x12F0 then
-        if type(val)~="number" or val~=floor(val) or val<16384 or val>18431 or val%8>6 then
+        local word=type(val)=="number" and val==floor(val) and val>=-32768 and val<=32767 and
+            (val<0 and val+65536 or val) or nil
+        if word==nil or (word&0x7c00)~=0 or (word&15)>8 or ((word>>4)&7)>4 or
+            ((word&15)==0 and (word&0x8000)~=0) then
             if status~=nil then resetLink() end
             return
         end
-        status=floor(val/16)%64;statusTime=t
-        local mode,dirtyWP=val%8,bit(val,10)
-        if mode~=5 and mode~=6 then clearWP();retryAt.wp=0
-        elseif mode==6 and dirtyWP and (wpMode~=6 or not wpDirty) then clearWP();retryAt.wp=0 end
-        wpMode,wpDirty=mode,dirtyWP
-        local dirty=bit(status,2)
+        status=(word>>4)&63;statusTime=t
+        local mode=word&15
+        if mode~=5 and mode~=6 and mode~=7 then clearWP();retryAt.wp=0
+        elseif mode==7 and wpMode~=7 then clearWP();retryAt.wp=0 end
+        wpMode=mode
+        local dirty=bit(status,3)
         if dirty and lastDirty~=true then
             -- A dirty transition while disarmed may be a box edit, so refresh
             -- dimensions. If it occurs on the arm edge, retain the previously
@@ -105,7 +108,7 @@ end
 local function age(t,stamp) return stamp and t>=stamp and t-stamp or math.huge end
 local function allowed(cmd,t)
     if age(t,armTime)>350 or age(t,statusTime)>150 or arm==nil or status==nil then return false end
-    if cmd==GETWP or cmd==ACKWP then return arm==true and wpMode==6 and wpDirty end
+    if cmd==GETWP or cmd==ACKWP then return arm==true and wpMode==7 end
     if cmd==GETBOX then return arm==false end
     if cmd==GETHOME then
         if not ref then return false end
@@ -116,7 +119,7 @@ local function allowed(cmd,t)
             and statusTime>=armedAt and age(t,statusTime)<=30
     end
     if cmd==ACKBOX then
-        if not bit(status,2) or not bit(mask,0) or not boxPayload then return false end
+        if not bit(status,3) or not bit(mask,0) or not boxPayload then return false end
         if ref and not bit(mask,1) then return false end
         return arm==false or (ref and bit(mask,1))
     end
@@ -151,7 +154,7 @@ local function send(t)
     local p=pending
     if not p then return end
     if p.cmd==GETBOX and arm~=false then fail(2,t);return end
-    if (p.cmd==GETWP or p.cmd==ACKWP) and (arm~=true or wpMode~=6 or not wpDirty) then pending=nil;return end
+    if (p.cmd==GETWP or p.cmd==ACKWP) and (arm~=true or wpMode~=7) then pending=nil;return end
     if age(t,p.start)>TIMEOUT_MS then fail(4,t);return end
     if p.pos>#p.b or not crossfireTelemetryPush() then return end
     local f={0xC8,0xEA,0x40+seq+(p.pos==1 and 16 or 0)}
@@ -161,7 +164,7 @@ local function send(t)
     end
 end
 local function canAck()
-    if not bit(status or 0,2) or not bit(mask,0) or not boxPayload or news.dims or (bus.busy and bus.kind==MB.DIMS) then return false end
+    if not bit(status or 0,3) or not bit(mask,0) or not boxPayload or news.dims or (bus.busy and bus.kind==MB.DIMS) then return false end
     -- Before the first home capture, acknowledge box configuration while
     -- disarmed. Once a home exists, require both mailbox datasets.
     if ref then return bit(mask,1) and not news.home and not (bus.busy and bus.kind==MB.HOME) end
@@ -180,7 +183,7 @@ local function complete(p,t)
             retryAt.box=t+1000;retryAt.ack=0
             return
         end
-    elseif p.cmd==GETWP and #a==16 and wpMode==6 and wpDirty and arm==true then
+    elseif p.cmd==GETWP and #a==16 and wpMode==7 and arm==true then
         local id,lat,lon,alt=s32(a,1),s32(a,5),s32(a,9),s32(a,13)
         if id>0 and abs(lat)<=900000000 and abs(lon)<=1800000000 then
             clearWP()
@@ -226,7 +229,7 @@ local function service(t)
     if not bridgeOK then return end
     bus:poll(function(kind,p)
         if kind==MB.HEARTBEAT then widgetHeartbeat=p[1]
-        elseif kind==MB.CONSUMED and wp and wpMode==6 and wpDirty and arm==true and
+        elseif kind==MB.CONSUMED and wp and wpMode==7 and arm==true and
             age(t,p[6]-1)<=50 and p[1]==wp[1] and p[2]==wp[2] and p[3]==wp[3] and
             p[4]==wp[4] and p[5]==wp[5] then
             consumed=p[5];widgetHeartbeat=p[6]
@@ -258,7 +261,7 @@ local function service(t)
     if not foreground then pending=nil;wasForeground=false;return end
     wasForeground=true
     if pending then send(t);return end
-    if arm==false and (not bit(mask,0) or (bit(status,2) and not boxFetchedForDirty)) and t>=retryAt.box then
+    if arm==false and (not bit(mask,0) or (bit(status,3) and not boxFetchedForDirty)) and t>=retryAt.box then
         if begin(GETBOX,{},t) then send(t) end
         return
     end
@@ -269,7 +272,7 @@ local function service(t)
     if canAck() and t>=retryAt.ack and allowed(ACKBOX,t) then
         if begin(ACKBOX,boxPayload,t) then send(t);return end
     end
-    if wpMode==6 and wpDirty and t>=retryAt.wp and allowed(GETWP,t) then
+    if wpMode==7 and t>=retryAt.wp and allowed(GETWP,t) then
         if not wpPayload then
             if begin(GETWP,{},t) then send(t) end
         elseif wp and consumed==wp[5] then

@@ -1,5 +1,13 @@
 # Rotorflight GPS Hold changelog
 
+## v0.18 — 2027-01-01 — Nexus-X development build (Skip excluded)
+
+- Predictive floor protection uses conventional full-stop Box recovery, with the existing eligibility and output protections retained. The other Box faces remain reactive. Prediction is a nominal braking-distance estimate, not a guaranteed floor clearance. No Skip maneuver, settings, or audio.
+- GPST remains signed 16-bit: four consecutive controller-mode bits, three consecutive Box-state bits, Box/home dirty, home-valid and MSP-permitted flags, five reserved bits, and collective-deadband sign. Waypoint Pending (7) replaces the separate waypoint-dirty bit; Waypoint Armed (6) indicates the acknowledged target. Box Unavailable is distinct from Waiting. No format marker or legacy GPST decoding.
+- RF2 and GPSLive use the matched schema; FC remains authoritative for home/heading. Preserve the existing signed-integer mailbox, exact MSP waypoint acknowledgment and static-data synchronization. Do not mix v0.17 and v0.18 firmware/radio scripts.
+- Menu and widget revision labels updated to v0.18. Configuration schema remains GH17 (no settings added). Existing voice pack and other controller logic retained; no Nexus-XR build.
+- Host packing, Box, Lua layout/schema, mailbox and mocked bridge/first-arm tests passed locally. Actual radio appearance, motor-isolated testing and flight behavior remain unvalidated. Back up the preceding build and test with motor disconnected and blades removed first.
+
 ## v0.17 — 2027-01-01 — Nexus-X development build
 
 - Optional Auto Yaw in GPS Waypoint settings, default OFF; existing manual-yaw waypoint behavior retained when OFF. After GO and exact MSP target acknowledgment, hold position while an outer proportional heading loop rotates the nose toward the waypoint. Latch the absolute horizontal bearing once from the current settled position; retain current heading for vertical-only or horizontally close targets. Translation starts within heading tolerance and the same heading reference is maintained continuously while moving. No re-alignment stop during travel.

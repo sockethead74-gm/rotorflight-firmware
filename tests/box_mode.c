@@ -10,7 +10,7 @@ static boxInput_t base(void) {
 }
 static boxMode_t fresh(boxInput_t *i) {
     boxMode_t b;boxInit(&b,test);
-    CHECK((boxStatus(&b)&4)!=0);CHECK(boxAcknowledge(&b,test,false));
+    CHECK((boxStatus(&b)&8)!=0);CHECK(boxAcknowledge(&b,test,false));
     *i=base();boxUpdate(&b,i);i->armed=true;boxUpdate(&b,i);
     CHECK(b.refValid);CHECK(b.state==BOX_OFF);
     return b;
@@ -91,5 +91,27 @@ int main(void) {
     // Estimator frame discontinuity: no in-flight recapture.
     b=fresh(&i);i.selected=true;boxUpdate(&b,&i);boxInvalidateReference(&b);
     boxUpdate(&b,&i);CHECK(!b.refValid);CHECK(b.cycleRequired);CHECK(!b.recoveryRequested);
+    // Predictive floor only: positive estimated stopping distance triggers
+    // the original full-3D recovery latch before a reactive crossing.
+    CHECK(boxPredictFloorDistance(1,1,10,300)==0);
+    CHECK(boxPredictFloorDistance(0,1,10,300)==0);
+    CHECK(boxPredictFloorDistance(-2,1,0,300)==0);
+    CHECK(fabsf(boxPredictFloorDistance(-2,1,10,300)-.2f)<1e-5f);
+    CHECK(fabsf(boxPredictFloorDistance(-2,0,10,300)-.8f)<1e-5f);
+    b=fresh(&i);i.selected=true;boxUpdate(&b,&i);
+    i.p[2]=b.home[2]+test.floor+1.1f;i.predictedFloorDistance=1;
+    boxUpdate(&b,&i);CHECK(b.state==BOX_ACTIVE);CHECK(!b.recoveryRequested);
+    i.p[2]=b.home[2]+test.floor+.9f;
+    boxUpdate(&b,&i);CHECK(b.state==BOX_VIOLATED);CHECK(b.recoveryRequested);
+    i.p[2]=b.home[2];i.predictedFloorDistance=0;
+    boxUpdate(&b,&i);CHECK(b.state==BOX_VIOLATED);CHECK(b.recoveryRequested);
+    b=fresh(&i);i.powered=false;i.selected=true;boxUpdate(&b,&i);
+    i.p[2]=b.home[2]+test.floor+.9f;i.predictedFloorDistance=1;
+    boxUpdate(&b,&i);CHECK(b.state==BOX_ACTIVE);CHECK(!b.recoveryRequested);
+    i.p[2]=b.home[2]+test.floor-.1f;
+    boxUpdate(&b,&i);CHECK(b.state==BOX_VIOLATED);CHECK(!b.recoveryRequested);
+    // Unavailable is enumerated for telemetry but preserves internal OFF and latch.
+    b=fresh(&i);i.selected=true;boxUpdate(&b,&i);i.valid=false;boxUpdate(&b,&i);
+    CHECK(b.state==BOX_OFF);CHECK((boxStatus(&b)&7)==BOX_UNAVAILABLE);
     printf("PASS: %u assertions\n",cases);
 }

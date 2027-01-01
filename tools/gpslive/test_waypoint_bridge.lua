@@ -18,16 +18,16 @@ local drawCount=0
 lcd=setmetatable({RGB=function(r,g,b)return r*65536+g*256+b end,drawLine=function(...)drawCount=drawCount+1 end},{__index=function()return function()end end})
 local sensors={
  [0x1202]={"ARM",0,0,function(a,i)return a[i],i+1 end},
- [0x12F0]={"GPST",0,0,function(a,i)return a[i]*256+a[i+1],i+2 end}
+ [0x12F0]={"GPST",0,0,function(a,i)local n=a[i]*256+a[i+1];return n>=32768 and n-65536 or n,i+2 end}
 }
 local bridge=assert(loadfile("tools/gps-hold-lua/SCRIPTS/RF2/rf2tlm.lua"))(sensors)
 local widget=dofile("tools/gpslive/main.lua")
 local w=widget.create({w=800,h=480},{Debug=1})
-local fid,arm,mode,dirty=0,0,0,false
+local fid,arm,mode,boxStatus,outside=0,0,0,40,false
 local function tick()
  now=now+11
  fid=(fid+1)%256
- local s=16384+16*16+mode+(dirty and 1024 or 0)
+ local s=boxStatus*16+mode+(outside and 32768 or 0)
  rx[#rx+1]={0x88,{0,0,fid,0x12,0x02,arm,0x12,0xF0,s//256,s%256}}
  bridge.run();widget.refresh(w)
 end
@@ -47,11 +47,18 @@ local function response(cmd,a)
 end
 waitCommand(0x4F0C)
 response(0x4F0C,{30,0,40,0,50,0,10,0,246,255,100,0})
+waitCommand(0x4F0D);pump(4)
+response(0x4F0D,{})
+boxStatus=32;pump(4)
+assert(not w.boxHome,"no independent radio home capture before first arm")
+arm,boxStatus=1,56
 waitCommand(0x4F0E)
 local home=payload(400000000,-830000000);home[9]=0;home[10]=0
 response(0x4F0E,home);pump(5)
 assert(w.boxDims.left==30 and w.boxDims.floor==-10 and w.boxHome.lat==40)
-arm,mode,dirty=1,6,true
+waitCommand(0x4F0D);pump(4);response(0x4F0D,{})
+boxStatus=16;pump(3)
+arm,mode,outside=1,7,true
 waitCommand(0x4F0F)
 response(0x4F0F,payload(123,400001003,-830000007,1501));pump(5)
 assert(w.waypoint and w.waypoint.id==123 and w.waypoint.lat==400001003 and w.waypoint.lon==-830000007 and w.waypoint.alt==1501 and w.model.waypointAck==false)
@@ -61,10 +68,10 @@ widget.update(w,{Debug=0});pump(3)
 assert(drawCount>0 and w.model.targetForward>10 and w.model.boxDims.left==30)
 waitCommand(0x4F10);pump(4)
 response(0x4F10,{})
-dirty=false;pump(3);assert(w.model.waypointAck==true and w.model.targetForward>10)
+mode,outside=6,false;pump(3);assert(w.model.waypointAck==true and w.model.targetForward>10)
 mode=5;pump(2);assert(w.model.targetForward>10 and w.model.waypointAck==true)
 mode=3;pump(4);assert(w.model.targetForward==nil and w.model.waypointAck==nil)
-widget.update(w,{Debug=1});mode,dirty=6,true
+widget.update(w,{Debug=1});mode,outside=7,true
 waitCommand(0x4F0F)
 response(0x4F0F,payload(124,400002003,-830000009,1503));pump(4)
 assert(w.waypoint and w.waypoint.id==124,"fresh target")
@@ -72,7 +79,7 @@ assert(w.waypoint and w.waypoint.id==124,"fresh target")
 w=widget.create({w=800,h=480},{Debug=1});pump(10)
 assert(w.boxDims and w.boxHome and w.waypoint and w.waypoint.id==124)
 before=#starts;pump(4);assert(#starts==before,"restart while debug must not ACK")
-mode,dirty=0,false;pump(5);assert(w.model.targetForward==nil and w.model.waypointAck==nil)
+mode,outside=0,false;pump(5);assert(w.model.targetForward==nil and w.model.waypointAck==nil)
 arm=0;pump(4);assert(w.boxHome,"home preserved across disarm")
 -- Verify all eight diagnostic nibbles, including a negative signed word
 -- whose low bits are lost if decoded using float32 division.
@@ -90,4 +97,4 @@ widget.refresh(w)
 assert(w.dbg.boxReq==3 and w.dbg.homeReq==4 and w.dbg.ackReq==5 and w.dbg.txFrames==6 and
        w.dbg.rxFrames==7 and w.dbg.responses==8 and w.dbg.timeouts==9 and w.dbg.errors==10)
 print("v0.16a signed diagnostic counter nibbles PASS")
-print("v0.16a RF2/GPSLive split mailbox, real mock MSP target preview, ACK gate, restart and clear PASS")
+print("v0.18 RF2/GPSLive first-arm and split mailbox, real mock MSP target preview, ACK gate, restart and clear PASS")
