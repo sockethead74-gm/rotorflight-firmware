@@ -454,6 +454,9 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     }
     float pilotV[3]={0};
     makePilotVelocity(s,c,i,pilotV);
+    // Stick held at engagement is not a slew command: wait until it is centered once.
+    if(hypotf(i->cyclic[0],i->cyclic[1])<=c->deadbandXY) s->cyclicReady=true;
+    if(!s->cyclicReady) pilotV[0]=pilotV[1]=0;
     if(s->mode!=H3C_ALIGN) {
         if(!s->neutralReady && fabsf(i->pitch-s->neutralPitch)<=c->deadbandZ) s->neutralReady=true;
         if(!s->neutralReady) pilotV[2]=0;
@@ -461,8 +464,8 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     if(i->waypointHold) memset(pilotV,0,sizeof(pilotV));
     if(s->mode==H3C_ALIGN) {
         const float along=dot3(i->v,s->path);
-        // Cyclic input takes over; collective stick is ignored while aligning.
-        if(along>c->exitSpeed && s->pathStall<0.5f && hypotf(pilotV[0],pilotV[1])<1e-5f && !i->floorRecovery && s->sign*i->r[2][2]>0) {
+        // Sticks are ignored while aligning; switch and outer-travel override still release.
+        if(along>c->exitSpeed && s->pathStall<0.5f && !i->floorRecovery && s->sign*i->r[2][2]>0) {
             pathBrakeStep(s,c,i,along);
             return finishStep(s);
         }
@@ -470,7 +473,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
         s->mode=H3C_BRAKE;s->settled=0;
         memcpy(s->refPosition,i->p,sizeof(s->refPosition));
         memcpy(s->vref,i->v,sizeof(s->vref));
-        pilotV[2]=0;s->pathEnded=s->pathStarted;
+        memset(pilotV,0,sizeof(pilotV));s->pathEnded=s->pathStarted;
     }
     float goal[3]={0};
     const bool waypoint=waypointGoal(s,c,i,goal);

@@ -1,0 +1,119 @@
+name: GPS Hold v0.19a Nexus-X
+# Tests run on every push. Firmware is compiled and packaged only when the head
+# commit message contains [build], or on manual dispatch.
+on:
+  push:
+    branches: [gps-hold-v0.19a]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nexus-x:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Box Mode host tests
+        run: gcc -std=c11 -Wall -Wextra -Werror -Isrc/main tests/box_mode.c src/main/flight/box_mode.c -lm -o /tmp/test-box && /tmp/test-box
+      - name: Packed GPST tests
+        run: gcc -std=c11 -Wall -Wextra -Werror -Isrc/main tests/gpst_pack.c -o /tmp/test-gpst && /tmp/test-gpst
+      - name: GPS Hold host and migration tests
+        run: bash tools/gps-hold/run-tests.sh
+      - name: Stock GPS, arming and DShot regression tests
+        run: bash tools/poshold-v04/run-host-tests.sh .
+      - name: Lua syntax and MSP schema tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lua5.4 espeak-ng ffmpeg
+          lua5.4 tools/gps-hold-lua/test_gps_hold.lua
+          git show ddf67e21f22e95518840279d2aec5c0f46e93915:tools/gpslive/main.lua > /tmp/widget-v013.lua
+          lua5.4 tools/gpslive/test_gpslive.lua /tmp/widget-v013.lua no-gsub
+          lua5.4 tools/gpslive/test_waypoint.lua
+          lua5.4 tools/gpslive/test_mailbox.lua
+          lua5.4 tools/gpslive/test_waypoint_bridge.lua
+          lua5.4 tools/gps-hold-lua/test_msp_queue.lua
+          find tools/gps-hold-lua/SCRIPTS -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+      - name: Install ARM tools
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')
+        run: make arm_sdk_install
+      - name: Compile STM32F7X2 firmware
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')
+        run: make STM32F7X2 OPTIONS="USE_NEXUS_LEAN USE_GPS_HOLD" FC_VER_SUFFIX="gps-hold.19a" FLASH_CONFIG_ERASE=no
+      - name: Embed and validate Nexus-X
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')
+        run: |
+          python3 -m pip install intelhex==2.3.0
+          python3 tools/poshold-v04/embed_nexus_x.py 4.6.0-gps-hold.19a NEXUS_X
+      - name: Assemble complete installation package
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')
+        run: |
+          mkdir -p package/Firmware package/SDCard/SCRIPTS package/SDCard/WIDGETS/GPSLive
+          cp obj/rotorflight_4.6.0-gps-hold.19a_NEXUS_X.hex package/Firmware/
+          cp -R tools/gps-hold-lua/SCRIPTS/RF2 package/SDCard/SCRIPTS/
+          cp tools/gpslive/main.lua package/SDCard/WIDGETS/GPSLive/main.lua
+          mkdir -p package/SDCard/WIDGETS/GPSLive/voice
+          base64 -d tools/gpslive/waypoint.wav.b64 > package/SDCard/WIDGETS/GPSLive/voice/waypoint.wav
+          espeak-ng -s 175 -w /tmp/waypointarmed.wav "Waypoint armed"
+          ffmpeg -hide_banner -loglevel error -y -i /tmp/waypointarmed.wav -ac 1 -ar 32000 -c:a pcm_s16le package/SDCard/WIDGETS/GPSLive/voice/waypointarmed.wav
+          cp GPS_HOLD_CHANGELOG.md package/
+          cat > package/INSTALL.txt <<'EOF'
+          GPS HOLD / GPS BOX / GPS WAYPOINT v0.19a - NEXUS-X ONLY
+
+          1. Flash only the HEX matching your flight controller (Nexus-X). Back up the known-good CLI diff first.
+          2. Copy the contents of SDCard to the EdgeTX SD-card root, merging folders.
+          3. Remove cached .luac files for the included RF2 scripts and restart the radio.
+          4. Replace the included RF2 rf2tlm.lua together with GPSLive main.lua, removing stale compiled .luac copies.
+          5. Merge WIDGETS/GPSLive/voice; retain existing sounds. This adds waypointarmed.wav and includes waypoint.wav.
+          6. GPS Hold, GPS Box and GPS Waypoint are separate configurator menus. Save settings while disarmed.
+          7. Verify GPS Hold global flight authority is enabled. Set the waypoint AUX and confirm non-overlapping
+             ARM/GO ranges (defaults 1300–1699 and 1700–2100 us); existing AUX min/max are GO. Set non-zero
+             Forward/Right/Up offsets and requested speed. GPS Hold and Box switches must be OFF during tests.
+
+          TESTING:
+          - Motor power physically disconnected, blades removed. Confirm normal telemetry and home/box synchronization.
+          - The GPSLive MAP must be visible, with valid home/GPS position, for waypoint target acknowledgment.
+          - Verify OFF -> ARM, direct OFF -> GO, pending sync, GO -> ARM reset, arrival HOLD, OFF and emergency override.
+          - GPS Waypoint Bench Test Mode defaults OFF; save while disarmed. ON uses the motor-isolated
+            target preview/GET/ACK path with automatic GPS control outputs inhibited, even in GO.
+            Do not fly with Bench Test Mode enabled. Disable it while disarmed before restoring flight use.
+          - GPSLive Debug shows Waypoint ACK YES/NO/-- from fresh FC GPST, not local mailbox receipt.
+          - Auto Yaw defaults OFF. With ON (upright testing only), acknowledged GO holds position while
+            aligning nose toward the latched waypoint bearing; translation begins within Heading Tolerance.
+            Yaw P=2.0 s^-1, rate limit=120 deg/s, tolerance=5 deg are unvalidated starting values.
+            Ordinary yaw command is ignored during alignment/travel; existing emergency stick override
+            applies. Arrival and GO-to-ARM restore manual yaw. Bench Test Mode inhibits yaw too.
+          - Initially use motor-isolated verification; never fly with Bench Test Mode enabled.
+          - No ACK means no autonomous traversal. With Bench Test Mode OFF, GPS Hold global flight authority and normal estimator/RPM
+            eligibility are still required. Zero displacement cannot execute.
+          - Use staged controlled flight validation only after bench tests; do not rely on waypoint safety or containment.
+          - Skip is excluded. Predictive floor protection uses existing full-stop Box recovery only.
+          - GPST changed; install matched firmware and radio scripts together (no legacy decoder).
+          - Predictive activation is a nominal estimate, not a guarantee of floor clearance.
+          - Cross-mode interactions, inverted Auto Yaw validation, touchscreen selection and trajectory refinements remain deferred.
+          - See GPS_HOLD_CHANGELOG.md for full changes and limitations.
+
+          AFTER UPGRADING (saved values are kept, so set these once, disarmed):
+          - Drag X = 26 %            (X is now linear in speed; the old 14 % no longer means the same thing)
+          - Max angular accel = 500 deg/s^2
+          New settings start at: Min brake speed 3.0 m/s, Max entry angle 45 deg, Thrust trim gain 100 %.
+          Max entry angle = 0 turns the new path braking off; every stop then uses BRAKE.
+          Telemetry and GPSLive show the new path braking as ALIGN.
+          Sticks are ignored during ALIGN; slew is live once the stick has been centered after engaging.
+          The GPS Hold switch or any stick in its outer override travel returns to manual at any time.
+
+          Drag defaults: X=26% (linear), Y=43%, Z=21% (quadratic) of weight at 20 m/s. Y and Z are unverified estimates.
+          This is a development build. Physical radio and flight validation are outstanding.
+          EOF
+          cd package && zip -qr Rotorflight_GPS_Hold_v0.19a_NexusX_Install.zip Firmware SDCard INSTALL.txt GPS_HOLD_CHANGELOG.md
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')
+        with:
+          name: rotorflight-gps-hold-v0.19a-complete
+          path: |
+            obj/rotorflight_4.6.0-gps-hold.19a_NEXUS_X.hex
+
+            package/Rotorflight_GPS_Hold_v0.19a_NexusX_Install.zip
+          if-no-files-found: error
+
+

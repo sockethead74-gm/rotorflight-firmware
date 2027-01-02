@@ -1,4 +1,4 @@
--- Rotorflight RF2 custom telemetry decoder, with GPSLive v0.19 MSP mailbox.
+-- Rotorflight RF2 custom telemetry decoder, with GPSLive v0.19a MSP mailbox.
 -- Based on Rotorflight/rotorflight-lua-scripts rf2tlm.lua (GPL-3.0).
 -- The decoder is the sole CRSF FIFO consumer during normal background operation.
 local RFSensors = ...

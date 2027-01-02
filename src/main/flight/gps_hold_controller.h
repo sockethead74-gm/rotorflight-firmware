@@ -46,6 +46,7 @@ typedef struct {
     bool waypointActive, waypointBraking;
     float waypointTarget[3];
     bool neutralCaptured;
+    bool cyclicReady; // cyclic has been inside its deadband since engagement
     bool established, neutralReady, saturated, valid;
 } h3cState_t;
 // Telemetry-only state: preserve the internal trajectory mode.

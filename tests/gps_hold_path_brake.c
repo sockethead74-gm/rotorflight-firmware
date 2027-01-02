@@ -158,8 +158,22 @@ int main(void) {
     h3cInput_t i={.request=true,.valid=true,.dt=.005f,.pitch=7,.rpm=2300,.v={12,0,0},.r={{1,0,0},{0,-1,0},{0,0,1}}};
     assert(h3cStep(&s,&c,&i) && s.mode==H3C_ALIGN && fabsf(s.pitch-7)<.01f);
     i.pitch=-5;assert(h3cStep(&s,&c,&i) && s.mode==H3C_ALIGN);       // collective stick ignored
-    i.cyclic[0]=.5f;assert(h3cStep(&s,&c,&i) && s.mode==H3C_SLEW);    // cyclic takes over
-    i.cyclic[0]=0;i.pitch=7;h3cReset(&s);assert(h3cStep(&s,&c,&i));
+    i.cyclic[0]=.9f;i.cyclic[1]=-.9f;
+    for(int k=0;k<50;k++)assert(h3cStep(&s,&c,&i) && s.mode==H3C_ALIGN); // cyclic ignored, even after centering
+    i.pitch=5.5f;i.v[0]=1;assert(h3cStep(&s,&c,&i) && s.mode==H3C_BRAKE);
+    assert(h3cStep(&s,&c,&i) && s.mode==H3C_SLEW);                   // centered at engagement: live after ALIGN
+    // Stick held from engagement: no slew through ALIGN, BRAKE or HOLD until centered once.
+    h3cReset(&s);i.v[0]=12;i.cyclic[0]=.3f;i.cyclic[1]=0;assert(h3cStep(&s,&c,&i) && s.mode==H3C_ALIGN);
+    i.v[0]=1;assert(h3cStep(&s,&c,&i) && s.mode==H3C_BRAKE);i.v[0]=0;
+    for(int k=0;k<1500;k++)assert(h3cStep(&s,&c,&i) && s.mode!=H3C_SLEW);
+    assert(s.mode==H3C_HOLD && !s.cyclicReady);
+    i.cyclic[0]=0;assert(h3cStep(&s,&c,&i) && s.cyclicReady && s.mode==H3C_HOLD);
+    i.cyclic[0]=.3f;assert(h3cStep(&s,&c,&i) && s.mode==H3C_SLEW);
+    // Centered then pushed during BRAKE: slew is live before HOLD. Same for a slow entry.
+    h3cReset(&s);i.v[0]=2;assert(h3cStep(&s,&c,&i) && s.mode==H3C_BRAKE);
+    i.cyclic[0]=0;assert(h3cStep(&s,&c,&i) && s.mode==H3C_BRAKE && !s.established);
+    i.cyclic[0]=.3f;assert(h3cStep(&s,&c,&i) && s.mode==H3C_SLEW);
+    i.cyclic[0]=0;i.v[0]=12;i.pitch=7;h3cReset(&s);assert(h3cStep(&s,&c,&i));
     i.floorRecovery=true;assert(h3cStep(&s,&c,&i) && s.mode==H3C_BRAKE);
     i.floorRecovery=false;assert(h3cStep(&s,&c,&i) && s.mode==H3C_BRAKE); // one way
     // Inverted with upright-only set rolls upright through BRAKE; collective still lifts.

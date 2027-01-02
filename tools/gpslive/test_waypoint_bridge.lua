@@ -97,4 +97,4 @@ widget.refresh(w)
 assert(w.dbg.boxReq==3 and w.dbg.homeReq==4 and w.dbg.ackReq==5 and w.dbg.txFrames==6 and
        w.dbg.rxFrames==7 and w.dbg.responses==8 and w.dbg.timeouts==9 and w.dbg.errors==10)
 print("v0.16a signed diagnostic counter nibbles PASS")
-print("v0.19 RF2/GPSLive first-arm and split mailbox, real mock MSP target preview, ACK gate, restart and clear PASS")
+print("v0.19a RF2/GPSLive first-arm and split mailbox, real mock MSP target preview, ACK gate, restart and clear PASS")

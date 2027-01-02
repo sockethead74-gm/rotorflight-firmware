@@ -1,4 +1,4 @@
--- GPL-3.0-or-later. GPS Hold v0.19 atomic configuration; raw CLI integers.
+-- GPL-3.0-or-later. GPS Hold v0.19a atomic configuration; raw CLI integers.
 local native={cmd=0x4F0A,fields={
     {key="gps_hold_active",kind="U8",min=0,max=1,default=0,title="Flight authority (0/1)",scale=1,unit="",section="Mode & Activation"},
     {key="gps_hold_upright_only",kind="U8",min=0,max=1,default=1,title="Upright only (0/1)",scale=1,unit="",section="Mode & Activation"},

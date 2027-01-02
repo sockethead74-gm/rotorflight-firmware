@@ -1,5 +1,11 @@
 # Rotorflight GPS Hold changelog
 
+## v0.19a — 2027-01-01 — Nexus-X: stick handling after engagement
+
+- Cyclic is ignored throughout ALIGN. In v0.19 any cyclic past the deadband, including stick already held at engagement, cancelled path braking and dropped to slew.
+- After engagement, cyclic cannot command slew until it has been inside its deadband once; it is then live in BRAKE and HOLD. Collective keeps its existing separate re-center rule. Applies to every engagement, including slow ones that skip ALIGN.
+- The GPS Hold switch and the outer-travel stick override still release to manual at any time. No settings, schema (GH19), telemetry or tuning changes. Radio labels v0.19a; replaces v0.19.
+
 ## v0.19 — 2027-01-01 — Nexus-X development build: path-holding braking
 
 - ALIGN is replaced. It no longer fades collective while the rotor turns. It latches the flight-path direction at engagement and brakes along it while tilting: rotor thrust = braking target + gravity support - drag. The decel target ramps at Braking jerk to Max braking accel, then fades as speed / Braking T down to Min braking accel, which raises and then levels the nose. At Brake exit velocity it hands over to the existing BRAKE/HOLD from the current position, with no collective step.

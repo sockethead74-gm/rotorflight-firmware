@@ -1,4 +1,4 @@
--- v0.19 widget: signed packed state, waypoint pending and voice regression.
+-- v0.19a widget: signed packed state, waypoint pending and voice regression.
 BOOL=1
 local now=0
 local values={ARM=1,GPST=48*16+3}
@@ -29,4 +29,4 @@ sample(5,48);sample(0,48);assert(w.model.mode==0 and voices[#voices]:match("off%
 sample(5,48,0);assert(w.model.mode==0)
 sample(0,4,1);assert(w.model.boxStatus%8==4)
 widget.update(w,{Debug=1});assert(w.debugMode);widget.update(w,{Debug=0});assert(not w.debugMode)
-print("v0.19 signed GPST, pending/armed, voice, Box state PASS")
+print("v0.19a signed GPST, pending/armed, voice, Box state PASS")
