@@ -1,4 +1,4 @@
--- GPL-3.0-or-later. GPS Hold v0.18 atomic configuration; raw CLI integers.
+-- GPL-3.0-or-later. GPS Hold v0.19 atomic configuration; raw CLI integers.
 local native={cmd=0x4F0A,fields={
     {key="gps_hold_active",kind="U8",min=0,max=1,default=0,title="Flight authority (0/1)",scale=1,unit="",section="Mode & Activation"},
     {key="gps_hold_upright_only",kind="U8",min=0,max=1,default=1,title="Upright only (0/1)",scale=1,unit="",section="Mode & Activation"},
@@ -25,7 +25,7 @@ local native={cmd=0x4F0A,fields={
     {key="gps_hold_brake_exit_velocity_x_10",kind="U16",min=1,max=20,default=6,title="Brake exit velocity",scale=1,unit=" m/s x10",section="Motion Limits"},
     {key="gps_hold_settle_ms",kind="U16",min=5,max=3000,default=300,title="Settle time",scale=1,unit=" ms",section="Motion Limits"},
     {key="gps_hold_max_angular_rate_x10",kind="U16",min=10,max=5000,default=3000,title="Max angular rate",scale=1,unit=" deg/s x10",section="Motion Limits"},
-    {key="gps_hold_max_angular_accel_x10",kind="U16",min=10,max=50000,default=15000,title="Max angular accel",scale=1,unit=" deg/s^2 x10",section="Motion Limits"},
+    {key="gps_hold_max_angular_accel_x10",kind="U16",min=10,max=50000,default=5000,title="Max angular accel",scale=1,unit=" deg/s^2 x10",section="Motion Limits"},
     {key="gps_hold_max_horz_slew_velocity_x10",kind="U16",min=10,max=200,default=70,title="Max horz slew velocity",scale=1,unit=" m/s x10",section="Motion Limits"},
     {key="gps_hold_max_vert_slew_velocity_x10",kind="U16",min=0,max=50,default=50,title="Max vert slew velocity",scale=1,unit=" m/s x10",section="Motion Limits"},
     {key="gps_hold_min_vert_slew_velocity_x_10",kind="U16",min=0,max=50,default=3,title="Min vert slew velocity",scale=1,unit=" m/s x10",section="Motion Limits"},
@@ -74,7 +74,7 @@ local native={cmd=0x4F0A,fields={
     {key="gps_waypoint_velocity_x10",kind="U16",min=1,max=200,default=10,title="Desired velocity",scale=10,unit="m/s",section="Waypoint"},
     {key="gps_waypoint_position_tolerance_cm",kind="U16",min=10,max=500,default=50,title="Position tolerance",scale=100,unit="m",section="Waypoint"},
     {key="gps_waypoint_velocity_tolerance_x10",kind="U16",min=1,max=20,default=3,title="Velocity tolerance",scale=10,unit="m/s",section="Waypoint"},
-    {key="gps_hold_drag_x_pct",kind="U16",min=0,max=100,default=14,title="Drag X @ 20 m/s",scale=1,unit="%",section="Heli Model"},
+    {key="gps_hold_drag_x_pct",kind="U16",min=0,max=100,default=26,title="Drag X @ 20 m/s",scale=1,unit="%",section="Heli Model"},
     {key="gps_hold_drag_y_pct",kind="U16",min=0,max=100,default=43,title="Drag Y @ 20 m/s",scale=1,unit="%",section="Heli Model"},
     {key="gps_hold_drag_z_pct",kind="U16",min=0,max=100,default=21,title="Drag Z @ 20 m/s",scale=1,unit="%",section="Heli Model"},
     {key="gps_waypoint_arm_min_us",kind="U16",min=900,max=2100,default=1300,title="ARM min",scale=1,unit="us",section="Waypoint"},
@@ -84,10 +84,13 @@ local native={cmd=0x4F0A,fields={
     {key="gps_waypoint_yaw_p_x100",kind="U16",min=1,max=1000,default=200,title="Yaw P Gain",scale=100,unit="s^-1",section="Waypoint"},
     {key="gps_waypoint_yaw_max_rate",kind="U16",min=1,max=500,default=120,title="Max Yaw Rate",scale=1,unit="deg/s",section="Waypoint"},
     {key="gps_waypoint_heading_tolerance",kind="U16",min=1,max=45,default=5,title="Heading Tolerance",scale=1,unit="deg",section="Waypoint"},
+    {key="gps_hold_min_brake_speed_x10",kind="U16",min=10,max=200,default=30,title="Min brake speed",scale=1,unit=" m/s x10",section="Motion Limits"},
+    {key="gps_hold_max_entry_angle_deg",kind="U16",min=0,max=80,default=45,title="Max entry angle",scale=1,unit=" deg",section="Motion Limits"},
+    {key="gps_hold_thrust_trim_gain_pct",kind="U16",min=0,max=300,default=100,title="Thrust trim gain",scale=1,unit="%",section="Motion Limits"},
 }}
 local groups={native}
 local function encode(g,values)
-    local bytes={71,72,17}
+    local bytes={71,72,19}
     local v={}
     for i,f in ipairs(g.fields) do
         local x=values[i]
@@ -113,7 +116,7 @@ local function encode(g,values)
     return bytes
 end
 local function decode(g,bytes)
-    if type(bytes)~="table" or #bytes~=166 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=17 then return nil end
+    if type(bytes)~="table" or #bytes~=172 or bytes[1]~=71 or bytes[2]~=72 or bytes[3]~=19 then return nil end
     local v,p={},4
     for i,f in ipairs(g.fields) do
         local x=bytes[p];p=p+1
@@ -151,7 +154,7 @@ local function disarmed(ok,fail)
 end
 local function commit(values,ok,fail)
     local payload=encode(native,values[1])
-    if not payload or #payload~=166 then fail();return end
+    if not payload or #payload~=172 then fail();return end
     request(0x4F0B,payload,{},function()
         if rf2.runningInSimulator then simulated=values[1] end
         ok()

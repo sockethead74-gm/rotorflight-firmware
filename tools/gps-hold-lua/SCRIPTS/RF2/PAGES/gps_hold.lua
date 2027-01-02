@@ -15,7 +15,7 @@ local minX = math.ceil(screenW * 0.70 / xScale)
 local maxX = math.ceil(screenW * 0.84 / xScale)
 local y = rf2.radio.yMinLimit - template.tableSpacing.header
 local fields, labels, data, original = {}, {}, {}, {}
-local page = {title="GPS Hold v0.18", fields=fields, labels=labels, readOnly=true, gpsHold=true}
+local page = {title="GPS Hold v0.19", fields=fields, labels=labels, readOnly=true, gpsHold=true}
 -- Only the GPS-specific LVGL renderer uses the fixed header.
 if isLvgl and lvgl.PAGE_BODY_HEIGHT and lvgl.SCROLL_OFF then
     page.gpsSticky = {
@@ -77,7 +77,7 @@ end
 local sections={"Mode & Activation","Sensor Fusion","Position Control","Motion Limits","Heli Model","Collective & Recovery","Throttle Settings"}
 for _,section in ipairs(sections) do
     heading(section)
-    local order={"braking_accel_max_x10","braking_accel_min_x10","braking_jerk_x10","slew_horz_accel_x10","slew_horz_accel_time_x10","slew_horz_accel_jerk_x10","slew_horz_decel_x10","slew_horz_decel_time_x10","slew_horz_decel_jerk_x10","slew_vert_accel_x10","slew_vert_accel_time_x10","slew_vert_accel_jerk_x10","slew_vert_decel_x10","slew_vert_decel_time_x10","slew_vert_decel_jerk_x10"}
+    local order={"braking_accel_max_x10","braking_accel_min_x10","braking_time_ms","braking_jerk_x10","min_brake_speed_x10","max_entry_angle_deg","thrust_trim_gain_pct","slew_horz_accel_x10","slew_horz_accel_time_x10","slew_horz_accel_jerk_x10","slew_horz_decel_x10","slew_horz_decel_time_x10","slew_horz_decel_jerk_x10","slew_vert_accel_x10","slew_vert_accel_time_x10","slew_vert_accel_jerk_x10","slew_vert_decel_x10","slew_vert_decel_time_x10","slew_vert_decel_jerk_x10"}
     local shown={}
     if section=="Motion Limits" then
         for _,key in ipairs(order) do
@@ -106,7 +106,7 @@ function page:read()
     local function fail()
         if token~=generation then return end
         for _,group in ipairs(data) do for _,d in ipairs(group) do d.value=nil end end
-        finish("Need GPS Hold v0.18 / link",false)
+        finish("Need GPS Hold v0.19 / link",false)
     end
     local function nextGroup(gi)
         if token~=generation then return end

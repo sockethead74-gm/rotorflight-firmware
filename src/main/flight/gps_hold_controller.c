@@ -45,9 +45,11 @@ static bool configOK(const h3cConfig_t *c) {
         c->pitchMin,c->pitchMax,c->maxXY,c->maxZ,c->minZ,c->deadbandXY,c->deadbandZ,
         c->slewDecel,c->slewAccelTime,c->slewDecelTime,c->slewAccelJerk,c->slewDecelJerk,c->accelFF,
         c->slewAccelZ,c->slewDecelZ,c->slewAccelTimeZ,c->slewDecelTimeZ,c->slewAccelJerkZ,c->slewDecelJerkZ,
-        c->integralMax,c->tiltLow,c->tiltLowSpeed,c->tiltHighSpeed,c->airflowComp,c->rotorRadius,c->dragPct[0],c->dragPct[1],c->dragPct[2]};
+        c->integralMax,c->tiltLow,c->tiltLowSpeed,c->tiltHighSpeed,c->airflowComp,c->rotorRadius,c->dragPct[0],c->dragPct[1],c->dragPct[2],
+        c->alignMinSpeed,c->alignMaxAngle,c->trimGain};
     for(unsigned j=0;j<sizeof(values)/sizeof(values[0]);j++) if(!gpsHoldImuFinite(values[j])) return false;
     return c->dragPct[0]>=0 && c->dragPct[0]<=100 && c->dragPct[1]>=0 && c->dragPct[1]<=100 && c->dragPct[2]>=0 && c->dragPct[2]<=100 &&
+        c->alignMinSpeed>=0 && c->alignMaxAngle>=0 && c->alignMaxAngle<90 && c->trimGain>=0 && c->trimGain<=10 &&
         c->trackingTolerance>=0&&c->trackingTolerance<=1&&c->kpRadial>0&&c->kiRadial>=0&&c->kdRadial>=0&&c->kpAxial>0&&c->kiAxial>=0&&c->kdAxial>=0&&c->brakingAccel>0&&c->slewAccel>0&&
         c->jerk>0 && c->brakingMin>=0 && c->brakingMin<=c->brakingAccel && c->brakingTime>0 && c->brakingAccel<=100.0f&&c->slewAccel<=100.0f&&c->rate>0&&c->angularAccel>0&&c->alignStart<=90&&
         c->alignFull>=0&&c->alignFull<c->alignStart&&c->exitSpeed>0&&c->settle>0&&c->blend>=0&&
@@ -286,6 +288,124 @@ static bool waypointGoal(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,
     }
     return true;
 }
+// Rotor acceleration needed to cancel airframe drag, earth frame. Body axes are
+// summed as a vector: X is linear in speed (rotor in-plane force dominates in the
+// logs), Y/Z remain quadratic. Coefficients are percent of weight at 20 m/s.
+static void dragCompensation(const h3cConfig_t *c,const h3cInput_t *i,float out[3]) {
+    out[0]=out[1]=out[2]=0;
+    for(unsigned b=0;b<3;b++) {
+        if(c->dragPct[b]==0) continue;
+        const float vb=i->r[0][b]*i->v[0]+i->r[1][b]*i->v[1]+i->r[2][b]*i->v[2];
+        const float ratio=b==0?vb/20.0f:vb*fabsf(vb)/400.0f;
+        const float compensate=H3C_G*0.01f*c->dragPct[b]*ratio;
+        for(unsigned e=0;e<3;e++) out[e]+=i->r[e][b]*compensate;
+    }
+}
+static void updateRpm(h3cState_t *s,const h3cInput_t *i) {
+    s->currentRpm=i->rpm;s->rpmScale=1;
+    if(s->rpmReference>0 && i->rpm>0) {const float ratio=i->rpm/s->rpmReference;s->rpmScale=ratio*ratio;}
+}
+static float airflowPitch(const h3cConfig_t *c,const h3cState_t *s,const h3cInput_t *i,float axial) {
+    return s->rpmReference>0 && i->rpm>0?c->airflowComp*atan2f(axial,i->rpm*0.1047197551f*c->rotorRadius)/H3C_RAD:0;
+}
+// Slew the two rotor-axis rate commands toward the desired body-frame normal.
+static void attitudeRate(h3cState_t *s,const h3cConfig_t *c,const float body[3],float dt) {
+    s->alignment=acosf(clamp(body[2],-1,1))/H3C_RAD;
+    // Body Z cross desired body-axis. Deterministic roll for exact antipodal case.
+    const float axisNorm=hypotf(body[0],body[1]);
+    float rateWanted[2]={0};
+    if(s->alignment>0.01f) {
+        const float stopSpeed=sqrtf(2*c->angularAccel*s->alignment);
+        if(stopSpeed>c->rate) s->limitFlags|=H3C_LIMIT_RATE;
+        const float speed=fminf(c->rate,stopSpeed);
+        if(axisNorm>1e-4f) {rateWanted[0]=-body[1]*speed/axisNorm;rateWanted[1]=body[0]*speed/axisNorm;}
+        else rateWanted[0]=speed;
+        // Proportional near zero suppresses rate chatter.
+        const float gain=fminf(1,s->alignment*4.0f/fmaxf(speed,0.001f));
+        rateWanted[0]*=gain;rateWanted[1]*=gain;
+    }
+    float dr[2]={rateWanted[0]-s->rate[0],rateWanted[1]-s->rate[1]};
+    const float drLen=hypotf(dr[0],dr[1]), maxStep=c->angularAccel*dt;
+    if(drLen>maxStep) {s->limitFlags|=H3C_LIMIT_ANG_ACCEL;dr[0]*=maxStep/drLen;dr[1]*=maxStep/drLen;}
+    for(unsigned j=0;j<2;j++) s->rate[j]=c->verticalOnly?0:s->rate[j]+dr[j];
+}
+// ALIGN: brake along the velocity direction latched at engagement while the
+// rotor is still turning. Eligible only when the disc is roughly edge-on to the
+// path and within 45 deg of the recovery attitude; everything else uses BRAKE.
+static bool pathEligible(const h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
+    const float speed=norm(i->v);
+    if(c->verticalOnly || i->floorRecovery || i->waypointHold || c->alignMaxAngle<=0 ||
+       speed<fmaxf(c->alignMinSpeed,c->exitSpeed) || s->sign*i->r[2][2]<0.7f) return false;
+    const float axial=i->r[0][2]*i->v[0]+i->r[1][2]*i->v[1]+i->r[2][2]*i->v[2];
+    return fabsf(axial)<=speed*sinf(c->alignMaxAngle*H3C_RAD);
+}
+#define H3C_PATH_CORRECTION 4.0f // m/s^2, bounds the response to an estimate jump
+#define H3C_PITCH_MARGIN 1.0f    // deg of opposite collective kept in reserve
+static void pathBrakeStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i,float along) {
+    const float dt=i->dt,*d=s->path;
+    // Decel target fades with speed: this alone raises and then levels the nose.
+    float want=fminf(c->brakingAccel,fmaxf(c->brakingMin,along/c->brakingTime));
+    s->accelLimit=c->brakingAccel;s->trajectoryJerk=c->jerk;s->trajectoryDecel=true;s->trajectorySplit=false;
+    // Flare inflow is using up opposite collective: ease the tilt instead.
+    const bool guard=s->pathStarted && (s->sign>0?s->pitch<=c->pitchMin+H3C_PITCH_MARGIN:s->pitch>=c->pitchMax-H3C_PITCH_MARGIN);
+    if(guard) {want=0;s->limitFlags|=H3C_LIMIT_ALIGNMENT;}
+    s->brakeAccel+=clamp(want-s->brakeAccel,-c->jerk*dt,c->jerk*dt);
+    // Deviation across the path only; existing position/velocity gains.
+    float ep[3],ev[3],pTerm[3],dTerm[3],fix[3],drag[3],travelled=0;
+    for(unsigned j=0;j<3;j++) travelled+=(i->p[j]-s->pathOrigin[j])*d[j];
+    for(unsigned j=0;j<3;j++) {
+        s->refPosition[j]=s->pathOrigin[j]+travelled*d[j];
+        s->vref[j]=along*d[j];s->targetAccel[j]=-s->brakeAccel*d[j];
+        ep[j]=s->refPosition[j]-i->p[j];ev[j]=s->vref[j]-i->v[j];
+        s->feedforward[j]=s->targetAccel[j];
+    }
+    memcpy(s->target,s->refPosition,sizeof(s->target));
+    gainVector(i,ep,c->kpRadial,c->kpAxial,pTerm);
+    gainVector(i,ev,c->kdRadial,c->kdAxial,dTerm);
+    for(unsigned j=0;j<3;j++) fix[j]=pTerm[j]+dTerm[j];
+    const float leak=dot3(fix,d);
+    for(unsigned j=0;j<3;j++) fix[j]-=leak*d[j];
+    limit3(fix,H3C_PATH_CORRECTION);
+    // rotor = braking target + gravity support - drag force
+    dragCompensation(c,i,drag);
+    for(unsigned j=0;j<3;j++) {s->accel[j]=s->targetAccel[j]+fix[j];s->thrust[j]=s->accel[j]+drag[j];}
+    s->thrust[2]+=H3C_G;
+    float body[3];chooseAxis(s,c,i,body);
+    attitudeRate(s,c,body,dt);
+    // Collective supports the component across the path at the present attitude;
+    // the remainder of that thrust is braking. It does not chase lagging tilt.
+    const float shaft[3]={i->r[0][2],i->r[1][2],i->r[2][2]};
+    float across[3];const float fd=dot3(s->thrust,d);
+    for(unsigned j=0;j<3;j++) across[j]=s->thrust[j]-fd*d[j];
+    const float need=norm(across);
+    const float facing=need>1e-4f?s->sign*dot3(across,shaft)/need:1;
+    // Full support down to 60 deg off; beyond that (steep bank) fade to zero
+    // rather than multiplying a mostly sideways thrust.
+    const float thrust=s->sign*need*(facing>=0.5f?1/facing:fmaxf(0,facing)*4);
+    updateRpm(s,i);
+    s->airflowPitch=airflowPitch(c,s,i,dot3(i->v,shaft));
+    const float ff=s->hover*thrust/(H3C_G*s->rpmScale)+s->airflowPitch;
+    // The accelerometer feels drag as well as thrust, so compare total force.
+    const float measured=dot3(i->a,shaft)+H3C_G*shaft[2];
+    const float error=(thrust-dot3(drag,shaft)-measured)/H3C_G;
+    if(!s->pathStarted) {s->trim=i->pitch-ff;s->pathStarted=true;} // begin at the pilot's collective
+    else {
+        const float step=c->trimGain*44.0f*error*dt, pitch=ff+s->trim;
+        if(!((pitch>=c->pitchMax&&step>0)||(pitch<=c->pitchMin&&step<0))) s->trim+=step;
+    }
+    const float requested=ff+s->trim+(s->elapsed>dt*1.5f?c->trimGain*2.0f*error:0);
+    s->pitch=clamp(requested,c->pitchMin,c->pitchMax);
+    if(s->pitch!=requested) s->limitFlags|=H3C_LIMIT_COLLECTIVE;
+    s->thrustSign=thrust>0?1:thrust<0?-1:0;
+    s->authority=1;s->saturated=s->limitFlags&(H3C_LIMIT_COLLECTIVE|H3C_LIMIT_TILT|H3C_LIMIT_ALIGNMENT);
+    memset(s->integral,0,sizeof(s->integral));
+}
+static bool finishStep(h3cState_t *s) {
+    s->valid=finiteVec(s->refPosition)&&finiteVec(s->vref)&&finiteVec(s->targetAccel)&&finiteVec(s->integral)&&finiteVec(s->accel)&&finiteVec(s->thrust)&&gpsHoldImuFinite(s->rate[0])&&
+        gpsHoldImuFinite(s->rate[1])&&gpsHoldImuFinite(s->pitch)&&gpsHoldImuFinite(s->trim);
+    if(!s->valid) h3cReset(s);
+    return s->valid;
+}
 bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     if(!i->request||!configOK(c)||!inputOK(i)) { h3cReset(s); return false; }
     const float dt=i->dt;
@@ -298,7 +418,12 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
         s->engagePitch=i->pitch;
         memcpy(s->vref,i->v,sizeof(s->vref));
         if(c->verticalOnly) s->vref[0]=s->vref[1]=0;
-        s->mode=H3C_ALIGN;
+        s->mode=pathEligible(s,c,i)?H3C_ALIGN:H3C_BRAKE;
+        if(s->mode==H3C_ALIGN) {
+            const float speed=norm(i->v);
+            for(unsigned j=0;j<3;j++) s->path[j]=i->v[j]/speed;
+            memcpy(s->pathOrigin,i->p,sizeof(s->pathOrigin));
+        }
         s->rate[0]=i->gyro[0]; s->rate[1]=i->gyro[1];
         const float r=hypotf(s->rate[0],s->rate[1]); if(r>c->rate) {s->rate[0]*=c->rate/r;s->rate[1]*=c->rate/r;}
     }
@@ -325,21 +450,30 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
         if(!s->neutralReady) pilotV[2]=0;
     }
     if(i->waypointHold) memset(pilotV,0,sizeof(pilotV));
+    if(s->mode==H3C_ALIGN) {
+        const float along=dot3(i->v,s->path);
+        // Cyclic input takes over; collective stick is ignored while aligning.
+        if(along>c->exitSpeed && hypotf(pilotV[0],pilotV[1])<1e-5f && !i->floorRecovery && s->sign*i->r[2][2]>0) {
+            pathBrakeStep(s,c,i,along);
+            return finishStep(s);
+        }
+        // Hand over from where the helicopter is, with the decel still applied.
+        s->mode=H3C_BRAKE;s->settled=0;
+        memcpy(s->refPosition,i->p,sizeof(s->refPosition));
+        memcpy(s->vref,i->v,sizeof(s->vref));
+        pilotV[2]=0;s->pathEnded=s->pathStarted;
+    }
     float goal[3]={0};
-    const bool aligning=s->mode==H3C_ALIGN;
     const bool waypoint=waypointGoal(s,c,i,goal);
-    const bool commanded=!aligning && (waypoint ? norm(goal)>1e-5f : norm(pilotV)>1e-5f);
+    const bool commanded=(waypoint ? norm(goal)>1e-5f : norm(pilotV)>1e-5f);
     if(commanded) {
         s->initialSlew=true;
         s->mode=H3C_SLEW;
         if(!waypoint) memcpy(goal,pilotV,sizeof(goal));
-    } else if(!aligning && (norm(s->vref)>1e-6f || norm(s->targetAccel)>1e-6f || !s->established)) s->mode=H3C_BRAKE;
-    else if(!aligning) s->mode=H3C_HOLD;
+    } else if((norm(s->vref)>1e-6f || norm(s->targetAccel)>1e-6f || !s->established)) s->mode=H3C_BRAKE;
+    else s->mode=H3C_HOLD;
     if(c->verticalOnly) goal[0]=goal[1]=0;
     referenceStep(s,c,i,goal);
-    // ALIGN cannot reliably track position; begin brake from the current
-    // measured position while retaining the continuous velocity trajectory.
-    if(aligning) memcpy(s->refPosition,i->p,sizeof(s->refPosition));
     if(commanded && !waypoint) adaptReference(s,c,i,pilotV);
     memcpy(s->target,s->refPosition,sizeof(s->target));
     float ep[3],ev[3],pTerm[3],dTerm[3],iRate[3],candidateI[3],raw[3];
@@ -358,17 +492,9 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     bool saturated=false;
     memcpy(s->accel,raw,sizeof(raw));
     memcpy(s->thrust,raw,sizeof(raw)); s->thrust[2]+=H3C_G;
-    // R maps body to earth; use actual estimated ground-relative velocity.
-    // Model external drag, then subtract it from the required rotor acceleration.
-    // The coefficient is normalized to percent of weight at 20 m/s.
-    if(c->dragPct[0] || c->dragPct[1] || c->dragPct[2]) {
-        for(unsigned b=0;b<3;b++) {
-            float vb=0;
-            for(unsigned e=0;e<3;e++) vb+=i->r[e][b]*i->v[e];
-            const float compensate=(H3C_G/40000.0f)*c->dragPct[b]*vb*fabsf(vb);
-            for(unsigned e=c->verticalOnly?2:0;e<3;e++) s->thrust[e]+=i->r[e][b]*compensate;
-        }
-    }
+    float drag[3];
+    dragCompensation(c,i,drag);
+    for(unsigned e=c->verticalOnly?2:0;e<3;e++) s->thrust[e]+=drag[e];
     // Gravity and drag arrest a climb; do not request downward earth thrust.
     if(!s->established && !s->initialSlew && i->v[2]>0 && s->thrust[2]<0) {
         s->thrust[2]=0;s->limitFlags|=H3C_LIMIT_UP_THRUST;
@@ -377,59 +503,38 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     const float thrust=norm(s->thrust);
     if(!gpsHoldImuFinite(thrust)) {h3cReset(s);return false;}
     float body[3];chooseAxis(s,c,i,body);
-    s->alignment=acosf(clamp(body[2],-1,1))/H3C_RAD;
-    // ALIGN is an engagement-only state. Do not re-enter or attenuate
-    // collective for normal thrust-vector tracking error after recovery.
-    s->authority=s->mode==H3C_ALIGN?clamp((c->alignStart-s->alignment)/(c->alignStart-c->alignFull),0,1):1;
-    // Body Z cross desired body-axis. Deterministic roll for exact antipodal case.
-    const float axisNorm=hypotf(body[0],body[1]);
-    float rateWanted[2]={0};
-    if(s->alignment>0.01f) {
-        const float stopSpeed=sqrtf(2*c->angularAccel*s->alignment);
-        if(stopSpeed>c->rate) s->limitFlags|=H3C_LIMIT_RATE;
-        const float speed=fminf(c->rate,stopSpeed);
-        if(axisNorm>1e-4f) {rateWanted[0]=-body[1]*speed/axisNorm;rateWanted[1]=body[0]*speed/axisNorm;}
-        else rateWanted[0]=speed;
-        // Proportional near zero suppresses rate chatter.
-        const float gain=fminf(1,s->alignment*4.0f/fmaxf(speed,0.001f));
-        rateWanted[0]*=gain;rateWanted[1]*=gain;
-    }
-    float dr[2]={rateWanted[0]-s->rate[0],rateWanted[1]-s->rate[1]};
-    const float drLen=hypotf(dr[0],dr[1]), maxStep=c->angularAccel*dt;
-    if(drLen>maxStep) {s->limitFlags|=H3C_LIMIT_ANG_ACCEL;dr[0]*=maxStep/drLen;dr[1]*=maxStep/drLen;}
-    for(unsigned j=0;j<2;j++) s->rate[j]=c->verticalOnly?0:s->rate[j]+dr[j];
+    s->authority=1;
+    attitudeRate(s,c,body,dt);
     // Project requested acceleration on measured rotor normal, independent
     // of the latched orientation. Airflow feedforward uses planned velocity.
     float projected=0, axial=0;
     for(unsigned j=0;j<3;j++){projected+=s->thrust[j]*i->r[j][2];axial+=s->vref[j]*i->r[j][2];}
     if(c->verticalOnly) projected=s->thrust[2]*s->sign/fmaxf(0.2f,s->sign*i->r[2][2]);
-    s->currentRpm=i->rpm;s->rpmScale=1;s->airflowPitch=0;
-    if(s->rpmReference>0 && i->rpm>0) {
-        const float ratio=i->rpm/s->rpmReference;
-        s->rpmScale=ratio*ratio;
-        s->airflowPitch=c->airflowComp*atan2f(axial,i->rpm*0.1047197551f*c->rotorRadius)/H3C_RAD;
-    }
+    updateRpm(s,i);
+    s->airflowPitch=airflowPitch(c,s,i,axial);
     s->thrustSign=projected>0?1:projected<0?-1:0;
-    const float requestedPitch=s->hover*projected/(H3C_G*s->rpmScale)+s->airflowPitch;
+    const float modelPitch=s->hover*projected/(H3C_G*s->rpmScale)+s->airflowPitch;
+    // Carry the last ALIGN collective across the handover, then fade it while
+    // the normal feedback takes over.
+    if(s->pathEnded) {s->trim=s->pitch-modelPitch;s->pathEnded=false;}
+    else if(s->trim!=0) {s->trim*=1-fminf(1,dt);if(fabsf(s->trim)<0.01f) s->trim=0;}
+    const float requestedPitch=modelPitch+s->trim;
     const float achievable=clamp(requestedPitch,c->pitchMin,c->pitchMax);
     if(achievable!=requestedPitch) s->limitFlags|=H3C_LIMIT_COLLECTIVE;
-    if(s->authority<0.999f) s->limitFlags|=H3C_LIMIT_ALIGNMENT;
-    saturated=achievable!=requestedPitch||s->authority<0.999f||(s->limitFlags&(H3C_LIMIT_TILT|H3C_LIMIT_UP_THRUST));
-    s->pitch=achievable*s->authority;
+    saturated=achievable!=requestedPitch||(s->limitFlags&(H3C_LIMIT_TILT|H3C_LIMIT_UP_THRUST));
+    s->pitch=achievable;
     // Blend only within the aligned sector; do not retain a wrong-sign pilot
     // collective during an unusual-attitude engagement.
-    if(thrust>=0.01f && s->alignment<=c->alignFull && s->elapsed<c->blend && s->engagePitch*s->thrustSign>=0) {
+    if(thrust>=0.01f && s->alignment<=c->alignFull && s->elapsed<c->blend && !s->pathStarted && s->engagePitch*s->thrustSign>=0) {
         const float f=clamp(s->elapsed/fmaxf(c->blend,dt),0,1);
         s->pitch=clamp(s->engagePitch+(s->pitch-s->engagePitch)*f,c->pitchMin,c->pitchMax);
         s->limitFlags|=H3C_LIMIT_BLEND;
         saturated=true;
     }
-    if(s->mode==H3C_ALIGN && s->alignment<=c->alignFull) {s->mode=H3C_BRAKE;s->settled=0;}
     // Physical thrust clipping: remove only the integral increment that
     // pushes farther along the saturated force vector. Permit orthogonal
-    // and unwinding corrections. ALIGN/blend retain existing gating.
-    if(aligning) memset(s->integral,0,sizeof(s->integral));
-    else if(!(s->limitFlags&(H3C_LIMIT_ALIGNMENT|H3C_LIMIT_BLEND))) {
+    // and unwinding corrections. Engagement blend retains existing gating.
+    if(!(s->limitFlags&H3C_LIMIT_BLEND)) {
         if(s->limitFlags&H3C_LIMIT_COLLECTIVE) {
             const float shaft[3]={i->r[0][2],i->r[1][2],i->r[2][2]};
             float component=0;
@@ -460,10 +565,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
             if(norm(s->vref)<1e-6f && norm(s->targetAccel)<1e-6f) s->mode=H3C_HOLD;
         }
     }
-    s->valid=finiteVec(s->refPosition)&&finiteVec(s->vref)&&finiteVec(s->targetAccel)&&finiteVec(s->integral)&&finiteVec(s->accel)&&finiteVec(s->thrust)&&gpsHoldImuFinite(s->rate[0])&&
-        gpsHoldImuFinite(s->rate[1])&&gpsHoldImuFinite(s->pitch);
-    if(!s->valid) h3cReset(s);
-    return s->valid;
+    return finishStep(s);
 }
 #endif
 
@@ -622,7 +724,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
         memcpy(bi.p,be.p,sizeof(bi.p));
         // Conventional Box recovery retains its upright orientation and full-stop latch.
         bi.predictedFloorDistance=boxPredictFloorDistance(be.v[2],rMat[2][2],
-            applied.braking_accel_max_x10*.1f,applied.max_angular_rate_x10*.1f);
+            applied.braking_accel_max_x10*.1f,applied.max_angular_rate_x10*.1f,applied.max_angular_accel_x10*.1f);
     }
     bi.headingRad=atan2f(-rMat[1][0],rMat[0][0])+applied.declination_deg*H3C_RAD;
     boxUpdate(&box,&bi);
@@ -717,6 +819,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
         .tiltLowSpeed=applied.tilt_low_speed_x10*.1f,.tiltHighSpeed=applied.tilt_high_speed_x10*.1f,
         .airflowComp=applied.airflow_comp_pct*.01f,.rotorRadius=applied.rotor_radius_mm*.001f,
         .dragPct={applied.drag_x_pct,applied.drag_y_pct,applied.drag_z_pct},
+        .alignMinSpeed=applied.min_brake_speed_x10*.1f,.alignMaxAngle=applied.max_entry_angle_deg,.trimGain=applied.thrust_trim_gain_pct*.01f,
         .uprightOnly=applied.upright_only,.verticalOnly=applied.vertical_only
     };
     if(boxRequested){c.uprightOnly=true;c.verticalOnly=false;c.maxXY=c.maxZ=c.minZ=0;}
@@ -736,6 +839,7 @@ void gpsHoldControllerUpdate(timeUs_t now) {
     }
     i.yaw=atan2f(i.r[1][0],i.r[0][0]);
     i.waypointHold=waypointOwner;
+    i.floorRecovery=boxRequested && box.floorRecovery;
     i.waypointAbsolute=true;
     if(waypointOwner && ws==WP_ARM && (waypointPhase==WP_YAW_ALIGN || waypointPhase==WP_MOVING || waypointPhase==WP_ARRIVED)) {
         waypointPhase=WP_CAPTURE;

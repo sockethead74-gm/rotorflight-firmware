@@ -10,10 +10,14 @@ int main(void) {
     gpsHoldV03Vertical_t v={.move_speed_x10=50,.min_move_speed=3,.deadband=30};
     gpsHoldConfig_t c=gpsHoldDefaults();
     assert(gpsHoldConfigValid(&c,13));
-    assert(c.drag_x_pct==14 && c.drag_y_pct==43 && c.drag_z_pct==21);
-    c.drag_x_pct=101;assert(!gpsHoldConfigValid(&c,13));c.drag_x_pct=14;
+    assert(c.drag_x_pct==26 && c.max_angular_accel_x10==5000 && c.min_brake_speed_x10==30 && c.max_entry_angle_deg==45 && c.thrust_trim_gain_pct==100);
+    assert(c.drag_x_pct==26 && c.drag_y_pct==43 && c.drag_z_pct==21);
+    c.drag_x_pct=101;assert(!gpsHoldConfigValid(&c,13));c.drag_x_pct=26;
+    c.max_entry_angle_deg=81;assert(!gpsHoldConfigValid(&c,13));c.max_entry_angle_deg=45;
+    c.min_brake_speed_x10=9;assert(!gpsHoldConfigValid(&c,13));c.min_brake_speed_x10=30;
+    c.thrust_trim_gain_pct=301;assert(!gpsHoldConfigValid(&c,13));c.thrust_trim_gain_pct=100;
     gpsHoldConfig_t migrated=gpsHoldDefaults();c.radial_ki_x100=60;memcpy(&migrated,&c,128);
-    assert(migrated.radial_ki_x100==60 && migrated.drag_x_pct==14 && migrated.drag_y_pct==43 && migrated.drag_z_pct==21);c.radial_ki_x100=20;
+    assert(migrated.radial_ki_x100==60 && migrated.drag_x_pct==26 && migrated.drag_y_pct==43 && migrated.drag_z_pct==21);c.radial_ki_x100=20;
     assert(c.radial_ki_x100==20 && c.braking_jerk_x10==500 && c.axial_kp_x100==400 && c.integral_accel_max_x10==30);
     assert(c.axial_kd_x100==150);
     assert(c.override_pct==5 && c.waypoint_aux_channel==0);
@@ -31,6 +35,10 @@ int main(void) {
     c.waypoint_heading_tolerance=0;assert(!gpsHoldConfigValid(&c,13));c.waypoint_heading_tolerance=5;
     migrated=gpsHoldDefaults();memcpy(&migrated,&c,144);
     assert(migrated.waypoint_auto_yaw==0 && migrated.waypoint_yaw_p_x100==200 && migrated.waypoint_yaw_max_rate==120 && migrated.waypoint_heading_tolerance==5);
+    // A saved v0.17/v0.18 image keeps its tuning and gains the new defaults.
+    c.drag_x_pct=14;c.max_angular_accel_x10=15000;migrated=gpsHoldDefaults();memcpy(&migrated,&c,152);
+    assert(migrated.drag_x_pct==14 && migrated.max_angular_accel_x10==15000 && migrated.min_brake_speed_x10==30 && migrated.max_entry_angle_deg==45 && migrated.thrust_trim_gain_pct==100);
+    c.drag_x_pct=26;c.max_angular_accel_x10=5000;
     c.waypoint_arm_max_us=1700;assert(!gpsHoldConfigValid(&c,13));
     c.waypoint_arm_max_us=1699;c.waypoint_aux_channel=0;c.waypoint_forward_x10=0;
     float sticks[4]={0};

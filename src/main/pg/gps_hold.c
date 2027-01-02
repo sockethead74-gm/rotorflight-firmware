@@ -29,7 +29,7 @@ PG_RESET_TEMPLATE(gpsHoldConfig_t, gpsHoldConfig,
     .brake_exit_velocity_x_10=6,
     .settle_ms=300,
     .max_angular_rate_x10=3000,
-    .max_angular_accel_x10=15000,
+    .max_angular_accel_x10=5000,
     .max_horz_slew_velocity_x10=70,
     .max_vert_slew_velocity_x10=50,
     .min_vert_slew_velocity_x_10=3,
@@ -68,10 +68,11 @@ PG_RESET_TEMPLATE(gpsHoldConfig_t, gpsHoldConfig,
     .waypoint_velocity_x10=10,
     .waypoint_position_tolerance_cm=50,
     .waypoint_velocity_tolerance_x10=3,
-    .drag_x_pct=14,.drag_y_pct=43,.drag_z_pct=21,
+    .drag_x_pct=26,.drag_y_pct=43,.drag_z_pct=21,
         .waypoint_arm_min_us=1300,.waypoint_arm_max_us=1699,
     .waypoint_bench_test=0,
-    .waypoint_auto_yaw=0,.waypoint_yaw_p_x100=200,.waypoint_yaw_max_rate=120,.waypoint_heading_tolerance=5
+    .waypoint_auto_yaw=0,.waypoint_yaw_p_x100=200,.waypoint_yaw_max_rate=120,.waypoint_heading_tolerance=5,
+    .min_brake_speed_x10=30,.max_entry_angle_deg=45,.thrust_trim_gain_pct=100
 );
 #endif
 

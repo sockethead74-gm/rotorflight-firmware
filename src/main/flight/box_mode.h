@@ -14,6 +14,7 @@ typedef struct {
     bool cycleRequired, dirty, dataDirty, unavailable, recoveryRequested;
     bool refValid, previousArmed, observedDisarmed;
     bool poweredSeen, recoveryAuthorized;
+    bool floorRecovery; // latched with the violation once the floor is involved
     float home[3], sinHeading, cosHeading;
     boxDimensions_t dimensions;
 } boxMode_t;
@@ -32,4 +33,4 @@ void boxInvalidateReference(boxMode_t *s);
 void boxUpdate(boxMode_t *s, const boxInput_t *i);
 bool boxLocalPosition(const boxMode_t *s, const float p[3], float local[3]);
 uint8_t boxStatus(const boxMode_t *s);
-float boxPredictFloorDistance(float upwardVelocity, float uprightCosTilt, float brakingAccel, float angularRateDeg);
+float boxPredictFloorDistance(float upwardVelocity, float uprightCosTilt, float brakingAccel, float angularRateDeg, float angularAccelDeg);

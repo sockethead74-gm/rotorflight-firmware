@@ -93,11 +93,15 @@ int main(void) {
     boxUpdate(&b,&i);CHECK(!b.refValid);CHECK(b.cycleRequired);CHECK(!b.recoveryRequested);
     // Predictive floor only: positive estimated stopping distance triggers
     // the original full-3D recovery latch before a reactive crossing.
-    CHECK(boxPredictFloorDistance(1,1,10,300)==0);
-    CHECK(boxPredictFloorDistance(0,1,10,300)==0);
-    CHECK(boxPredictFloorDistance(-2,1,0,300)==0);
-    CHECK(fabsf(boxPredictFloorDistance(-2,1,10,300)-.2f)<1e-5f);
-    CHECK(fabsf(boxPredictFloorDistance(-2,0,10,300)-.8f)<1e-5f);
+    CHECK(boxPredictFloorDistance(1,1,10,300,1e9f)==0);
+    CHECK(boxPredictFloorDistance(0,1,10,300,1e9f)==0);
+    CHECK(boxPredictFloorDistance(-2,1,0,300,1e9f)==0);
+    CHECK(fabsf(boxPredictFloorDistance(-2,1,10,300,1e9f)-.2f)<1e-5f);
+    CHECK(fabsf(boxPredictFloorDistance(-2,0,10,300,1e9f)-.8f)<1e-5f);
+    // Finite angular acceleration: 45 deg at 500 deg/s2 is rate-unlimited, 0.6 s.
+    CHECK(fabsf(boxPredictFloorDistance(-5,.70710678f,10,300,500)-4.25f)<1e-3f);
+    CHECK(fabsf(boxPredictFloorDistance(-2,0,10,100,500)-(.2f+2*1.1f))<1e-4f);
+    CHECK(boxPredictFloorDistance(-2,1,10,300,0)==0);
     b=fresh(&i);i.selected=true;boxUpdate(&b,&i);
     i.p[2]=b.home[2]+test.floor+1.1f;i.predictedFloorDistance=1;
     boxUpdate(&b,&i);CHECK(b.state==BOX_ACTIVE);CHECK(!b.recoveryRequested);
@@ -110,6 +114,13 @@ int main(void) {
     boxUpdate(&b,&i);CHECK(b.state==BOX_ACTIVE);CHECK(!b.recoveryRequested);
     i.p[2]=b.home[2]+test.floor-.1f;
     boxUpdate(&b,&i);CHECK(b.state==BOX_VIOLATED);CHECK(!b.recoveryRequested);
+    // Only a floor crossing, at once or later during a wall recovery, marks a floor recovery.
+    b=fresh(&i);i.selected=true;boxUpdate(&b,&i);i.p[2]=b.home[2]+test.ceiling+1;
+    boxUpdate(&b,&i);CHECK(b.state==BOX_VIOLATED);CHECK(!b.floorRecovery);
+    i.p[2]=b.home[2]+test.floor+.5f;i.predictedFloorDistance=1;
+    boxUpdate(&b,&i);CHECK(b.floorRecovery);CHECK(b.recoveryRequested);
+    b=fresh(&i);i.selected=true;boxUpdate(&b,&i);i.p[2]=b.home[2]+test.floor-1;
+    boxUpdate(&b,&i);CHECK(b.state==BOX_VIOLATED);CHECK(b.floorRecovery);
     // Unavailable is enumerated for telemetry but preserves internal OFF and latch.
     b=fresh(&i);i.selected=true;boxUpdate(&b,&i);i.valid=false;boxUpdate(&b,&i);
     CHECK(b.state==BOX_OFF);CHECK((boxStatus(&b)&7)==BOX_UNAVAILABLE);

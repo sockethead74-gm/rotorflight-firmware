@@ -9,7 +9,8 @@ typedef struct {
     float slewAccelZ,slewDecelZ,slewAccelTimeZ,slewDecelTimeZ,slewAccelJerkZ,slewDecelJerkZ;
     float hoverPitch,pitchMin,pitchMax,maxXY,maxZ,minZ,deadbandXY,deadbandZ;
     float integralMax,tiltLow,tiltLowSpeed,tiltHighSpeed,airflowComp,rotorRadius;
-    float dragPct[3]; // drag/weight in percent at 20 m/s, body axes
+    float dragPct[3]; // drag/weight in percent at 20 m/s, body axes: X linear, Y/Z quadratic
+    float alignMinSpeed,alignMaxAngle,trimGain; // path braking: m/s, disc-to-path deg (0=off), 1=nominal
     bool uprightOnly,verticalOnly;
 } h3cConfig_t;
 typedef struct {
@@ -17,6 +18,7 @@ typedef struct {
     bool request,valid;
     float appliedPitch,rpm;
     bool captureSampleValid;
+    bool floorRecovery; // arrest the descent; never follow a descending path
     bool waypointTrigger, waypointAllowed, waypointAbsolute, waypointHold;
     float waypointOffset[3], waypointSpeed, waypointPositionTolerance, waypointVelocityTolerance;
 } h3cInput_t;
@@ -30,6 +32,8 @@ typedef struct {
     h3cMode_t mode;
     float sign, thrustSign; // recovery orientation, instantaneous signed thrust
     float target[3], vref[3], integral[3], accel[3], thrust[3], rate[2], pitch;
+    float path[3],pathOrigin[3],brakeAccel,trim; // ALIGN: latched direction, origin, decel target, collective trim
+    bool pathStarted,pathEnded;
     float alignment,authority,settled,elapsed,hover,engagePitch;
     float neutralPitch,captureTime,captureSum;
     float targetAccel[3],accelLimit,trajectoryJerk;

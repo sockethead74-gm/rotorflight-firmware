@@ -1,4 +1,4 @@
--- MspQueueController class
+-- MspQueueController class | v0.18a finite transaction retry correction
 local MspQueueController = {}
 MspQueueController.__index = MspQueueController
 
@@ -50,6 +50,10 @@ function MspQueueController:processQueue()
     if not self.currentMessage then
         self.currentMessage = popFirstElement(self.messageQueue)
         self.retryCount = 0
+        self.finiteStarted = rf2.clock()
+        self.finiteTxPending = false
+        self.finiteAttemptAt = nil
+        self.finiteReplyAt = nil
     end
 
     if self.currentMessage.postSendDelay and self.currentMessage.buf then
@@ -66,7 +70,41 @@ function MspQueueController:processQueue()
     --rf2.print("retryCount: "..self.retryCount)
 
     local retryDelay = 0.8 + (self.currentMessage.retryDelay or 0)
-    if not rf2.runningInSimulator then
+    local retryLimit = self.currentMessage.maxRetries or self.maxRetries
+    local finite = retryLimit >= 0
+    local finiteExpired, finiteExhausted = false, false
+    if not rf2.runningInSimulator and finite then
+        local now = rf2.clock()
+        -- In common.lua nil means the request was not accepted; false means
+        -- it was accepted and finished sending, and true means TX is pending.
+        local retryFrom = self.finiteAttemptAt
+        if self.finiteReplyAt and (not retryFrom or self.finiteReplyAt > retryFrom) then
+            retryFrom = self.finiteReplyAt
+        end
+        if not self.finiteTxPending and self.retryCount <= retryLimit
+            and (not retryFrom or retryFrom + retryDelay < now) then
+            self.finiteAttemptAt = now
+            local accepted = mspSendRequest(self.currentMessage.command, self.currentMessage.payload or {})
+            if accepted ~= nil then
+                self.retryCount = self.retryCount + 1
+                self.lastTimeCommandSent = now
+                self.finiteTxPending = accepted == true
+                if self.finiteTxPending then self.finiteReplyAt = nil
+                else self.finiteReplyAt = now end
+            end
+        end
+        local txPending = mspProcessTxQ()
+        if self.finiteTxPending and not txPending then
+            self.finiteTxPending = false
+            self.finiteReplyAt = now
+        end
+        cmd, buf, err = mspPollReply()
+        -- Bound the wait even if the transport never accepts or completes TX.
+        local transactionTimeout = math.max(8, (retryLimit + 1) * retryDelay + 4)
+        finiteExpired = now - self.finiteStarted >= transactionTimeout
+        finiteExhausted = not self.finiteTxPending and self.retryCount > retryLimit
+            and self.finiteReplyAt and now > self.finiteReplyAt + retryDelay
+    elseif not rf2.runningInSimulator then
         if not self.lastTimeCommandSent or (self.lastTimeCommandSent + retryDelay < rf2.clock()) then
             if self.currentMessage.payload then
                 --rf2.print("Sending  cmd "..self.currentMessage.command..": {" .. joinTableItems(self.currentMessage.payload, ", ") .. "}")
@@ -115,8 +153,9 @@ function MspQueueController:processQueue()
         self.currentMessage.buf = buf
         if self.currentMessage.postSendDelay then return end
         self:handleReply()
-    elseif (err and not self.currentMessage.ignoreErrors) or ((self.currentMessage.maxRetries or self.maxRetries) >= 0 and self.retryCount > (self.currentMessage.maxRetries or self.maxRetries)) then
+    elseif (err and not self.currentMessage.ignoreErrors) or finiteExpired or finiteExhausted then
         --rf2.print("Error or max retries reached, aborting cmd "..self.currentMessage.command)
+        if finiteExpired then mspClearRxTxBufs() end
         if self.currentMessage.errorHandler then
             self.currentMessage:errorHandler()
         end
@@ -141,6 +180,8 @@ function MspQueueController:clear()
     self.messageQueue = {}
     self.currentMessage = nil
     self.lastTimeCommandSent = nil
+    self.finiteStarted, self.finiteAttemptAt, self.finiteReplyAt = nil, nil, nil
+    self.finiteTxPending = false
     mspClearRxTxBufs()
     collectgarbage()
 end

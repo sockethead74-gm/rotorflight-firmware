@@ -143,6 +143,11 @@ static void dragTests(void) {
             }
         }
     }
+    // X is linear in speed, Y quadratic.
+    for(unsigned axis=0;axis<2;axis++) {
+        h3cInput_t h=upright();h.v[axis]=10;h3cState_t p,q;h3cReset(&p);h3cReset(&q);step(&p,&on,&h);step(&q,&off,&h);
+        assert(fabsf(p.thrust[axis]-q.thrust[axis]-9.80665f*(axis?.43f*.25f:.14f*.5f))<.001f);
+    }
     // 90-degree yaw: earth X velocity is body Y, not body X.
     h3cInput_t i=upright();i.r[0][0]=0;i.r[0][1]=1;i.r[1][0]=1;i.r[1][1]=0;i.v[0]=20;
     h3cState_t a,b;h3cReset(&a);h3cReset(&b);step(&a,&on,&i);step(&b,&off,&i);
@@ -210,9 +215,10 @@ int main(void) {
     i.v[2]=-60;h3cReset(&s);step(&s,&c,&i);for(unsigned k=0;k<100;k++) {i.p[2]+=i.v[2]*i.dt;step(&s,&c,&i);}assert(s.pitch==14 && s.saturated);
     c.brakingAccel=100.01f;h3cReset(&s);assert(!h3cStep(&s,&c,&i));
     c=config();c.brakingMin=11;assert(!h3cStep(&s,&c,&i));
-    // Upright-only recovery retains alignment gating and rate limits.
+    // v0.19: no ALIGN gate. Inverted upright-only entry uses BRAKE, whose
+    // projected collective lifts immediately (negative while inverted).
     c=config();i=upright();i.r[1][1]=1;i.r[2][2]=-1;h3cReset(&s);step(&s,&c,&i);
-    assert(s.sign==1 && s.mode==H3C_ALIGN && s.pitch==0 && fabsf(s.rate[0])>0);
+    assert(s.sign==1 && s.mode==H3C_BRAKE && s.pitch<0 && fabsf(s.rate[0])>0);
     assert(hypotf(s.rate[0],s.rate[1])<=7.501f);
     c.uprightOnly=false;i.pitch=-5;h3cReset(&s);step(&s,&c,&i);
     assert(s.sign==-1 && s.pitch<0);

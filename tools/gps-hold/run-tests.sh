@@ -18,3 +18,6 @@ touch "$tmp/platform.h"
 
 "${CC:-gcc}" -std=c11 -Wall -Wextra -Werror -O2 -ffast-math -fsanitize=undefined -fno-sanitize-recover=all -DGPS_HOLD_CONTROLLER_HOST_TEST -I"$tmp" -Isrc/main tests/gps_hold_slew_ramp.c src/main/flight/gps_hold_controller.c -lm -o "$tmp/slew-ramp"
 "$tmp/slew-ramp"
+
+"${CC:-gcc}" -std=c11 -Wall -Wextra -Werror -O2 -ffast-math -fsanitize=undefined -fno-sanitize-recover=all -DGPS_HOLD_CONTROLLER_HOST_TEST -I"$tmp" -Isrc/main tests/gps_hold_path_brake.c src/main/flight/gps_hold_controller.c -lm -o "$tmp/path-brake"
+"$tmp/path-brake"

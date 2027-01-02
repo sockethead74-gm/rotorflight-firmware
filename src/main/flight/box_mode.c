@@ -55,12 +55,15 @@ void boxInvalidateReference(boxMode_t *s) {
 }
 // First-order estimate only; not a guaranteed stopping-distance bound.
 // The other five faces retain their reactive crossing conditions.
-float boxPredictFloorDistance(float upwardVelocity, float uprightCosTilt, float brakingAccel, float angularRateDeg) {
+float boxPredictFloorDistance(float upwardVelocity, float uprightCosTilt, float brakingAccel, float angularRateDeg, float angularAccelDeg) {
     if(!isfinite(upwardVelocity) || !isfinite(uprightCosTilt) || !isfinite(brakingAccel) ||
-        !isfinite(angularRateDeg) || upwardVelocity>=0 || brakingAccel<=0 || angularRateDeg<=0) return 0;
+        !isfinite(angularRateDeg) || !isfinite(angularAccelDeg) || upwardVelocity>=0 || brakingAccel<=0 || angularRateDeg<=0 || angularAccelDeg<=0) return 0;
     const float vd=-upwardVelocity;
     const float angle=acosf(fmaxf(-1.0f,fminf(1.0f,uprightCosTilt)));
-    const float distance=vd*vd/(2.0f*brakingAccel)+vd*angle/(angularRateDeg*0.01745329251994329577f);
+    // Level from rest to rest: accelerate, optionally cruise at the rate limit, decelerate.
+    const float rate=angularRateDeg*0.01745329251994329577f, accel=angularAccelDeg*0.01745329251994329577f;
+    const float level=angle*accel<rate*rate?2.0f*sqrtf(angle/accel):angle/rate+rate/accel;
+    const float distance=vd*vd/(2.0f*brakingAccel)+vd*level;
     return isfinite(distance) ? distance : 0;
 }
 void boxUpdate(boxMode_t *s,const boxInput_t *i) {
@@ -107,17 +110,20 @@ void boxUpdate(boxMode_t *s,const boxInput_t *i) {
     if (!boxLocalPosition(s,i->p,local)) {
         s->cycleRequired=true;s->state=BOX_OFF;s->unavailable=true;return;
     }
+    const bool floorCrossing=local[2]<s->dimensions.floor ||
+        (i->powered && isfinite(i->predictedFloorDistance) && i->predictedFloorDistance>0 &&
+         local[2]-(float)s->dimensions.floor<=i->predictedFloorDistance);
     if (s->state==BOX_VIOLATED) {
+        // A wall or ceiling recovery that later threatens the floor becomes one.
+        if (floorCrossing) s->floorRecovery=true;
         // A violation during unpowered testing cannot arm later on spool-up.
         // Authorization is sampled only at the crossing, never on later spool-up.
         s->recoveryRequested=i->powered && s->recoveryAuthorized;return;
     }
     if (s->state==BOX_OFF) s->state=BOX_WAIT;
     if (s->state==BOX_WAIT && inside(s,local)) s->state=BOX_ACTIVE;
-    else if (s->state==BOX_ACTIVE && (!inside(s,local) ||
-        (i->powered && isfinite(i->predictedFloorDistance) && i->predictedFloorDistance>0 &&
-         local[2]-(float)s->dimensions.floor<=i->predictedFloorDistance))) {
-        s->state=BOX_VIOLATED;s->recoveryAuthorized=i->powered;
+    else if (s->state==BOX_ACTIVE && (!inside(s,local) || floorCrossing)) {
+        s->state=BOX_VIOLATED;s->floorRecovery=floorCrossing;s->recoveryAuthorized=i->powered;
         s->recoveryRequested=i->powered;
     }
 }
