@@ -331,11 +331,11 @@ static void attitudeRate(h3cState_t *s,const h3cConfig_t *c,const float body[3],
 }
 // ALIGN: brake along the velocity direction latched at engagement while the
 // rotor is still turning. Eligible only when the disc is roughly edge-on to the
-// path and within 45 deg of the recovery attitude; everything else uses BRAKE.
+// path and already in the recovery hemisphere, at any bank; otherwise BRAKE.
 static bool pathEligible(const h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     const float speed=norm(i->v);
     if(c->verticalOnly || i->floorRecovery || i->waypointHold || c->alignMaxAngle<=0 ||
-       speed<fmaxf(c->alignMinSpeed,c->exitSpeed) || s->sign*i->r[2][2]<0.7f) return false;
+       speed<fmaxf(c->alignMinSpeed,c->exitSpeed) || s->sign*i->r[2][2]<=0) return false;
     const float axial=i->r[0][2]*i->v[0]+i->r[1][2]*i->v[1]+i->r[2][2]*i->v[2];
     return fabsf(axial)<=speed*sinf(c->alignMaxAngle*H3C_RAD);
 }
@@ -350,14 +350,15 @@ static void pathBrakeStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i
     const bool guard=s->pathStarted && (s->sign>0?s->pitch<=c->pitchMin+H3C_PITCH_MARGIN:s->pitch>=c->pitchMax-H3C_PITCH_MARGIN);
     if(guard) {want=0;s->limitFlags|=H3C_LIMIT_ALIGNMENT;}
     s->brakeAccel+=clamp(want-s->brakeAccel,-c->jerk*dt,c->jerk*dt);
+    // Fully eased and still short of collective: after 0.5 s, let BRAKE recover.
+    if(guard && s->brakeAccel<=0) s->pathStall+=dt; else s->pathStall=0;
     // Deviation across the path only; existing position/velocity gains.
     float ep[3],ev[3],pTerm[3],dTerm[3],fix[3],drag[3],travelled=0;
     for(unsigned j=0;j<3;j++) travelled+=(i->p[j]-s->pathOrigin[j])*d[j];
     for(unsigned j=0;j<3;j++) {
         s->refPosition[j]=s->pathOrigin[j]+travelled*d[j];
-        s->vref[j]=along*d[j];s->targetAccel[j]=-s->brakeAccel*d[j];
+        s->vref[j]=along*d[j];
         ep[j]=s->refPosition[j]-i->p[j];ev[j]=s->vref[j]-i->v[j];
-        s->feedforward[j]=s->targetAccel[j];
     }
     memcpy(s->target,s->refPosition,sizeof(s->target));
     gainVector(i,ep,c->kpRadial,c->kpAxial,pTerm);
@@ -368,6 +369,13 @@ static void pathBrakeStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i
     limit3(fix,H3C_PATH_CORRECTION);
     // rotor = braking target + gravity support - drag force
     dragCompensation(c,i,drag);
+    // Climbing: gravity and drag already slow the climb. Keep at least 0.3 g of
+    // upward rotor force, or the rotor target would swing through the horizon.
+    if(d[2]>0) {
+        const float most=fmaxf(0,0.7f*H3C_G+drag[2]+fix[2])/d[2];
+        if(s->brakeAccel>most) {s->brakeAccel=most;s->limitFlags|=H3C_LIMIT_UP_THRUST;}
+    }
+    for(unsigned j=0;j<3;j++) s->feedforward[j]=s->targetAccel[j]=-s->brakeAccel*d[j];
     for(unsigned j=0;j<3;j++) {s->accel[j]=s->targetAccel[j]+fix[j];s->thrust[j]=s->accel[j]+drag[j];}
     s->thrust[2]+=H3C_G;
     float body[3];chooseAxis(s,c,i,body);
@@ -379,9 +387,10 @@ static void pathBrakeStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i
     for(unsigned j=0;j<3;j++) across[j]=s->thrust[j]-fd*d[j];
     const float need=norm(across);
     const float facing=need>1e-4f?s->sign*dot3(across,shaft)/need:1;
-    // Full support down to 60 deg off; beyond that (steep bank) fade to zero
-    // rather than multiplying a mostly sideways thrust.
-    const float thrust=s->sign*need*(facing>=0.5f?1/facing:fmaxf(0,facing)*4);
+    // When the rotor can hardly act across the path (steep path or bank), use
+    // the useful projection of the whole force instead. Equal once aligned.
+    const float hold=clamp((facing-0.3f)*2.5f,0,1), project=fmaxf(0,s->sign*dot3(s->thrust,shaft));
+    const float thrust=s->sign*(hold*need/fmaxf(0.3f,facing)+(1-hold)*project);
     updateRpm(s,i);
     s->airflowPitch=airflowPitch(c,s,i,dot3(i->v,shaft));
     const float ff=s->hover*thrust/(H3C_G*s->rpmScale)+s->airflowPitch;
@@ -453,7 +462,7 @@ bool h3cStep(h3cState_t *s,const h3cConfig_t *c,const h3cInput_t *i) {
     if(s->mode==H3C_ALIGN) {
         const float along=dot3(i->v,s->path);
         // Cyclic input takes over; collective stick is ignored while aligning.
-        if(along>c->exitSpeed && hypotf(pilotV[0],pilotV[1])<1e-5f && !i->floorRecovery && s->sign*i->r[2][2]>0) {
+        if(along>c->exitSpeed && s->pathStall<0.5f && hypotf(pilotV[0],pilotV[1])<1e-5f && !i->floorRecovery && s->sign*i->r[2][2]>0) {
             pathBrakeStep(s,c,i,along);
             return finishStep(s);
         }

@@ -4,14 +4,15 @@
 
 - ALIGN is replaced. It no longer fades collective while the rotor turns. It latches the flight-path direction at engagement and brakes along it while tilting: rotor thrust = braking target + gravity support - drag. The decel target ramps at Braking jerk to Max braking accel, then fades as speed / Braking T down to Min braking accel, which raises and then levels the nose. At Brake exit velocity it hands over to the existing BRAKE/HOLD from the current position, with no collective step.
 - Collective in ALIGN: thrust-model feedforward starting from the pilot's collective, trimmed by fused acceleration, plus bounded (4 m/s^2) correction of deviation across the path using the existing position/velocity gains. Airflow uses measured velocity here; BRAKE/HOLD/SLEW still use planned velocity. Tilt eases off if collective comes within 1 deg of its opposite limit.
-- ALIGN needs at least Min brake speed, the disc within Max entry angle of the flight path, and the rotor within 45 deg of its recovery attitude. All other entries (slow, steep descent, steep bank, inverted with Upright only, waypoint) and every floor recovery go straight to BRAKE. A wall/ceiling recovery that later threatens the floor leaves ALIGN. Cyclic input takes over during ALIGN; the collective stick is ignored.
+- In a climb, ALIGN limits decel so at least 0.3 g of rotor force stays upward; otherwise the rotor target can swing up to 180 deg. If the collective guard removes all braking for 0.5 s (fast steep dives), ALIGN hands over to BRAKE.
+- ALIGN needs at least Min brake speed and the disc within Max entry angle of the flight path, at any bank short of inverted; expect sideways slide from steep banks. All other entries (slow, steep descent, inverted with Upright only, waypoint) and every floor recovery go straight to BRAKE. A wall/ceiling recovery that later threatens the floor leaves ALIGN. Cyclic input takes over during ALIGN; the collective stick is ignored.
 - Inverted path braking is the mirror image and is used only when Upright only is off. No inverted flight data yet.
 - Drag X is now linear in speed everywhere, default 26 % of weight at 20 m/s, from two flight logs. Y and Z stay quadratic and unverified. Saved 14 % is retained on upgrade: set 26 %.
 - Max angular accel default 500 deg/s^2 (was 1500); saved value retained. The predictive floor estimate now includes angular acceleration.
 - Three new settings on the GPS Hold page: Min brake speed, Max entry angle (0 disables path braking), Thrust trim gain. Appended to PG5; GH19 configuration schema, 172 bytes. Install matching Lua.
 - Includes the v0.18a mspQueue.lua finite save/retry fix. No GPST, mailbox, Blackbox field, waypoint, slew or HOLD gain changes. No Nexus-XR build.
 - Align coll start/full remain for vertical-only gating and the settled check; they no longer affect collective.
-- Known limitation: receipt-time GPS fusion can still produce a false altitude step; planned for v0.20. Host tests use a simplified plant fitted to two flights. No bench, radio or flight validation yet.
+- Known limitation: receipt-time GPS fusion can still produce a false altitude step; planned for v0.20. Host tests use a simplified plant fitted to two flights, including 6000 random attitudes, directions and speeds to 25 m/s that must all end in a stable hover. No bench, radio or flight validation yet.
 
 ## v0.18 — 2027-01-01 — Nexus-X development build (Skip excluded)
 

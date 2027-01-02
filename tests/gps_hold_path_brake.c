@@ -12,7 +12,7 @@
 #define RAD .01745329252f
 #define DELAY 45
 typedef struct {const char *name;float v[3],roll,pitch;float accel,rate,angular,inflow,lag;int inverted;float jump;} scenario_t;
-typedef struct {float deviation,up,down,tilt,peak,finalSpeed,alignTime,step,back,collMin,collMax,exitSpeed,settled,finalAlt;bool aligned,held;float trace[3],maxThrust,firstPitch;} result_t;
+typedef struct {float deviation,up,down,tilt,peak,finalSpeed,alignTime,step,back,collMin,collMax,exitSpeed,settled,finalAlt;bool aligned,held;float trace[3],maxThrust,firstPitch,jump;} result_t;
 static h3cConfig_t config(void) {
     return (h3cConfig_t){.trackingTolerance=.3f,.kpRadial=1,.kiRadial=.2f,.kdRadial=2,.kpAxial=4,.kiAxial=.3f,.kdAxial=1.5f,
         .brakingAccel=10,.brakingMin=2,.brakingTime=1,.slewAccel=2,.jerk=50,.slewDecel=2,.slewAccelJerk=2.5f,.slewDecelJerk=2.5f,.accelFF=1,
@@ -47,8 +47,8 @@ static result_t fly(const scenario_t *q,h3cConfig_t c,bool floorRecovery) {
     float thrust=sg,va=dot(v,z),vi=sqrtf(fmaxf(0,dot(v,v)-va*va)),coll=(thrust-K[1]*va-K[2]*vi-K[3])/K[0];
     h3cState_t s;h3cReset(&s);result_t r={.collMin=99,.collMax=-99,.exitSpeed=-1};
     const int lag=(int)((q->lag>0?q->lag:.1f)/.005f);
-    float last=coll;const float stick=coll;h3cMode_t previous=H3C_OFF;
-    for(int k=0;k<2400;k++) {
+    float last=coll,target[3]={0};const float stick=fmaxf(-13,fminf(13,coll));h3cMode_t previous=H3C_OFF;
+    for(int k=0;k<4000;k++) {
         const float t=(float)k*.005f;
         h3cInput_t i={.request=true,.valid=true,.dt=.005f,.pitch=stick,.appliedPitch=coll,.rpm=2300,.captureSampleValid=true,.floorRecovery=floorRecovery,
             .gyro={rate[0],rate[1]}};
@@ -61,6 +61,8 @@ static result_t fly(const scenario_t *q,h3cConfig_t c,bool floorRecovery) {
         if(k==0)r.firstPitch=s.pitch-stick;
         if(s.mode==H3C_ALIGN){r.aligned=true;r.alignTime=t;}
         if(previous==H3C_ALIGN&&s.mode!=H3C_ALIGN){r.step=fabsf(s.pitch-last);r.exitSpeed=len(v);}
+        // Largest one-step swing of the rotor target while aligning (after entry).
+        if(s.mode==H3C_ALIGN){if(previous==H3C_ALIGN)r.jump=fmaxf(r.jump,acosf(fmaxf(-1,fminf(1,dot(target,s.axisTarget))))/RAD);memcpy(target,s.axisTarget,sizeof(target));}
         previous=s.mode;last=s.pitch;
         if(getenv("TRACE")&&k%30==0&&t<5)printf("   %.2f mode%d v %5.1f vz %5.1f tilt %4.0f coll %5.1f T %5.2f trim %5.1f z %5.2f flags %x\n",(double)t,s.mode,(double)len(v),(double)v[2],(double)(acosf(fmaxf(-1,fminf(1,sg*z[2])))/RAD),(double)coll,(double)thrust,(double)s.trim,(double)p[2],s.limitFlags);
         for(int j=0;j<2;j++)rate[j]+=(s.rate[j]-rate[j])*.005f/.06f;
@@ -97,8 +99,8 @@ static const struct {scenario_t s;float deviation,climb;bool align;} cases[]={
     {{"descend 20 deg",{11.3f,0,-4.1f},0,10,0,0,0,0,0,0,0},.4f,.1f,true},
     {{"banked 30 deg",{12,0,0},30,8,0,0,0,0,0,0,0},2,.6f,true},
     {{"banked 42 deg",{12,0,0},42,0,0,0,0,0,0,0,0},4,1.5f,true},
-    {{"banked 55 deg",{12,0,0},55,0,0,0,0,0,0,0,0},99,99,false},
-    {{"banked 80 deg",{12,0,0},80,0,0,0,0,0,0,0,0},99,99,false},
+    {{"banked 55 deg",{12,0,0},55,0,0,0,0,0,0,0,0},99,4,true},
+    {{"banked 80 deg",{12,0,0},80,0,0,0,0,0,0,0,0},99,4,true},
     {{"sideways 10",{0,10,0},-8,0,0,0,0,0,0,0,0},.3f,.3f,true},
     {{"backward 8",{-8,0,0},0,-8,0,0,0,0,0,0,0},.3f,.3f,true},
     {{"level 12, false sink 2.5 m/s",{12,0,0},0,10,0,0,0,0,0,0,2.5f},1,1,true},
@@ -120,7 +122,7 @@ int main(void) {
             assert(r.deviation<cases[k].deviation && r.up<cases[k].climb);
             if(q.v[0]<20) assert(fabsf(r.firstPitch)<.01f); // starts at the pilot's collective (if within travel)
             assert(r.step<.3f);                // no step into BRAKE
-            assert(r.back<1 && r.tilt<75);
+            assert(r.back<1 && r.tilt<fmaxf(75,fabsf(q.roll)+5));
         }
         // Inverted is the exact mirror image: same path, opposite collective.
         if(q.v[2]==0 && q.roll==0 && q.jump==0) {
@@ -130,6 +132,20 @@ int main(void) {
             assert(fabsf(m.collMin+r.collMax)<.05f && fabsf(m.collMax+r.collMin)<.05f);
         }
     }
+    // Any attitude, any direction, 0-25 m/s: the end state must be a stable hover.
+    srand(19);unsigned aligned=0,worst=0,flips=0;float jump=0,slow=0,low=0,high=0;const unsigned trials=6000;
+    for(unsigned k=0;k<trials;k++) {
+        #define RND ((float)rand()/(float)RAND_MAX)
+        const float speed=25*RND,az=6.2831853f*RND,el=asinf(2*RND-1);
+        scenario_t q={"random",{speed*cosf(el)*cosf(az),speed*cosf(el)*sinf(az),speed*sinf(el)},360*RND-180,180*RND-90,5+15*RND,0,0,1+.6f*RND,.05f+.15f*RND,(int)(k&1),0};
+        const result_t r=fly(&q,config(),false);
+        aligned+=r.aligned;jump=fmaxf(jump,r.jump);flips+=r.jump>30;slow=fmaxf(slow,r.settled);low=fminf(low,r.down);high=fmaxf(high,r.up);
+        if(!r.held || r.finalSpeed>.1f || r.step>.3f) {worst++;
+            if(worst<12)printf("NOT SETTLED v %.1f %.1f %.1f roll %.0f pitch %.0f inverted-capable %d aligned %d final %.2f step %.2f hold %d\n",(double)q.v[0],(double)q.v[1],(double)q.v[2],(double)q.roll,(double)q.pitch,q.inverted,r.aligned,(double)r.finalSpeed,(double)r.step,r.held);}
+    }
+    printf("random sweep: %u/%u stable hover, %u used path braking, slowest %.1f s, height %.0f to +%.0f m\n",trials-worst,trials,aligned,(double)slow,(double)low,(double)high);
+    printf("rotor target: largest one-step swing %.0f deg, %u runs above 30 deg (braking target 5-20 m/s2)\n",(double)jump,flips);
+    fflush(stdout);assert(!worst && !flips);
     // Floor recovery and a zero entry angle never follow the path.
     h3cConfig_t c=config();result_t r=fly(&cases[1].s,c,true);assert(!r.aligned && r.held);
     c.alignMaxAngle=0;r=fly(&cases[1].s,c,false);assert(!r.aligned && r.held);

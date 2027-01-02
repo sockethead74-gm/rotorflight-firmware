@@ -34,6 +34,7 @@ typedef struct {
     float target[3], vref[3], integral[3], accel[3], thrust[3], rate[2], pitch;
     float path[3],pathOrigin[3],brakeAccel,trim; // ALIGN: latched direction, origin, decel target, collective trim
     bool pathStarted,pathEnded;
+    float pathStall;
     float alignment,authority,settled,elapsed,hover,engagePitch;
     float neutralPitch,captureTime,captureSum;
     float targetAccel[3],accelLimit,trajectoryJerk;
